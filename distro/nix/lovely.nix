@@ -1,8 +1,7 @@
-# Lovely from our fork's release (ADR 0017), the same build the app
-# downloads on other distributions. The release bundles most of its libraries;
+# Lovely from our fork's release, the build engine.json names and every other package
+# of the app ships (ADR 0020). The release bundles most of its libraries;
 # autoPatchelfHook points it at Nix's loader and at these for the rest, which the
-# release leaves to the system. The version is the app's `requires.since`, and the
-# app's release workflow refuses to ship while they differ.
+# release leaves to the system.
 {
   lib,
   stdenv,
@@ -47,13 +46,16 @@
   zlib,
   zstd,
 }:
+let
+  engine = lib.importJSON ../../engine.json;
+in
 stdenv.mkDerivation (finalAttrs: {
   pname = "lovely";
-  version = "1.5.0";
+  inherit (engine) version;
 
   src = fetchurl {
-    url = "https://github.com/jagrat7/lovely/releases/download/v${finalAttrs.version}/lovely-${finalAttrs.version}-linux-x86_64.tar.gz";
-    hash = "sha256-Vav7fflw5SCbLX9hE0BR691ZBS7xc6xFABaUD42fH3U=";
+    url = "https://github.com/${engine.repo}/releases/download/v${finalAttrs.version}/lovely-${finalAttrs.version}-linux-x86_64.tar.gz";
+    inherit (engine) sha256;
   };
 
   nativeBuildInputs = [ autoPatchelfHook ];

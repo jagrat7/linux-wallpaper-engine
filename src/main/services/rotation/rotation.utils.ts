@@ -186,7 +186,7 @@ export const outcomeOf = (shown: ShowResult, screen: string): Outcome => {
   if (!failure) return shown.shown.includes(screen) ? 'shown' : { reason: 'failed' }
   const { reason, message } = failure
   return {
-    reason: reason === 'missing-backend' || reason === 'unusable-backend' ? reason : 'failed',
+    reason: reason === 'engine-unavailable' ? reason : 'failed',
     ...(message && { message }),
   }
 }

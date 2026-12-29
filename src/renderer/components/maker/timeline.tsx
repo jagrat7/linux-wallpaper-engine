@@ -44,18 +44,12 @@ export function Timeline({
   change,
   seek,
   live,
-  canWrapLoop,
-  canAnimateLayers,
-  canRunEvents,
 }: {
   document: MakerDocument
   layer: MakerLayer | null
   change: MakerChange
   seek: (frame: MakerPlayhead) => void
   live: boolean
-  canWrapLoop: boolean
-  canAnimateLayers: boolean
-  canRunEvents: boolean
 }) {
   const [seconds, setSeconds] = useState(0)
   const [end, setEnd] = useState(false)
@@ -65,7 +59,7 @@ export function Timeline({
   const [drag, setDrag] = useState<KeyDrag | null>(null)
   // As in the inspector, depth has nothing to act on while camera parallax is off
   const parallax = document.scene?.values.cameraparallax === true
-  const options = channels(layer, canAnimateLayers).filter(
+  const options = channels(layer).filter(
     ({ field }) => parallax || !field.startsWith('parallaxDepth.'),
   )
   const channel =
@@ -79,9 +73,7 @@ export function Timeline({
     channel !== undefined &&
     ['origin', 'scale', 'angles', 'pathprogress'].includes(channel.property) &&
     layerLocked(document, layer)
-  const settings = channel
-    ? animationFor(document, channel, canWrapLoop)
-    : { timing: DEFAULT_TIMING }
+  const settings = channel ? animationFor(document, channel, true) : { timing: DEFAULT_TIMING }
   const { timing, relative, parent } = settings
   const siblings = channel ? linkTargets(options, channel) : []
   const { length, fps, mode, wraploop } = timing
@@ -204,7 +196,7 @@ export function Timeline({
           onChange={(next) => configure({ mode: next })}
           triggerClassName="data-[size=default]:h-7 text-xs"
         />
-        {channel && mode === 'loop' && (canWrapLoop || wraploop) && (
+        {channel && mode === 'loop' && (
           <label className="flex items-center gap-1">
             <Switch
               checked={!!wraploop}
@@ -215,8 +207,7 @@ export function Timeline({
         )}
       </div>
       {locked && <p>Unlock this layer to change its movement.</p>}
-      {wraploop && !canWrapLoop && <p>Update the renderer for smooth loops on the desktop.</p>}
-      {!live && <p>Live playback needs the desktop app and a renderer with live editing.</p>}
+      {!live && <p>Live playback needs the desktop app.</p>}
       {layer?.kind === 'image' &&
         layer.effects.some((effect) => effect.effect === 'cursorripple' && effect.visible) && (
           <p>Scrubbing changes Cursor Ripple settings. Ripples keep moving with the pointer.</p>
@@ -399,7 +390,6 @@ export function Timeline({
           key={channel.id}
           events={events}
           frame={frame}
-          canRun={canRunEvents}
           seek={jump}
           onChange={(next) => change((doc) => setEvents(doc, layer.id, channel, next))}
         />

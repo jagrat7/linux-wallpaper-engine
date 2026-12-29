@@ -22,6 +22,9 @@ asarUnpack:
 extraResources:
   - from: assets
     to: assets
+  # Lovely, unpacked by scripts/engine.mjs and run from resources/engine (src/main/utils/engine.ts)
+  - from: engine
+    to: engine
 # steamworks.js ships prebuilt binaries; nothing to compile
 npmRebuild: false
 
@@ -61,7 +64,7 @@ appImage:
 
 # electron-builder's default dependencies plus what Electron also loads at startup:
 # ALSA (without it the app exits with "libasound.so.2: cannot open shared object file"),
-# and the GBM/DRM libraries for GPU rendering.
+# the GBM/DRM libraries for GPU rendering, and PulseAudio's and OpenGL's for the engine.
 deb:
   artifactName: ${name}_${version}_${arch}.${ext}
   depends:
@@ -78,6 +81,9 @@ deb:
     - libasound2t64 | libasound2
     - libgbm1
     - libdrm2
+    - libpulse0
+    - libgl1
+    - libegl1
 
 rpm:
   depends:
@@ -92,6 +98,9 @@ rpm:
     - (alsa-lib or libasound2)
     - (mesa-libgbm or libgbm1)
     - libdrm
+    - (pulseaudio-libs or libpulse0)
+    - (libglvnd-glx or Mesa-libGL1)
+    - (libglvnd-egl or Mesa-libEGL1)
 
 # Where the AppImage looks for updates (src/main/services/updater.ts). electron-builder
 # writes app-update.yml into the app and latest-linux.yml next to the packages; the

@@ -20,7 +20,7 @@ import type { Wallpaper } from '@wallpaperx/contracts/wallpaper'
 import { encodeWorkshopCursor } from '@wallpaperx/workshop-cursor'
 import { bootApp, onInvalidate, type TestApp } from '#test/helpers/app'
 import { params, timeout } from '#test/helpers/arbitraries'
-import { waitFor, writeFakeSwaybg } from '#test/helpers/fake-commands'
+import { waitFor } from '#test/helpers/fake-commands'
 import { clockedRuntime } from '#test/helpers/test-clock'
 import { createTestEnv } from '#test/helpers/test-env'
 import { ProviderService } from '../../providers/provider'
@@ -43,7 +43,6 @@ import {
 // remote on Effect's TestClock, which the test moves (test/helpers/test-clock.ts).
 
 const env = createTestEnv()
-writeFakeSwaybg(env.bin)
 let fake: FakeWallhaven
 
 beforeAll(async () => {
@@ -942,7 +941,7 @@ describe('downloads', () => {
   )
 
   it(
-    'shows a download with swaybg, by its file',
+    'shows a download, by its file',
     async () => {
       fs.rmSync(DOWNLOADS(), { recursive: true, force: true })
       const listing = LISTING
@@ -965,14 +964,7 @@ describe('downloads', () => {
         () => env.liveBackends().filter((live) => live.args.includes(screen)),
         (live) => live.length === 1,
       )
-      expect(backend.args).toEqual([
-        '--output',
-        screen,
-        '--image',
-        wallpaper.path,
-        '--mode',
-        'fill',
-      ])
+      expect(backend.args.slice(0, 4)).toEqual(['--screen-root', screen, '--bg', wallpaper.path])
       expect(await s.app.sql('SELECT screen, wallpaper_id FROM screen_state')).toEqual([
         { screen, wallpaper_id: `wallhaven:${listing.id}` },
       ])

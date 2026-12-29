@@ -40,20 +40,10 @@ const assetsDir = path.join(
 )
 // Rendering opens a renderer window for a second per capture, so it is opt-in:
 //   LWE_RENDER_TESTS=1 bun run test src/main/utils/maker-project.integration.test.ts
-const canRender =
+const canDraw =
   process.env.LWE_RENDER_TESTS === '1' &&
   existsSync(assetsDir) &&
   (await hostCommandExists('lovely'))
-
-// A renderer with the off-screen mode (dev/re/patches/portghost-headless.patch)
-const help = canRender
-  ? await hostExecFileAsync('lovely', ['--help']).then(
-      ({ stdout }) => stdout,
-      () => '',
-    )
-  : ''
-const canStream = /\s--headless\s/.test(help) && /\s--frame-stream\s/.test(help)
-const canAnimateModels = canStream && /\s--check-model\s/.test(help)
 
 const WIDTH = 640
 const HEIGHT = 360
@@ -69,9 +59,9 @@ const scene = (document: MakerDocument) => {
   return JSON.parse(String(file?.data ?? '{}'))
 }
 
-async function render(name: string, document: MakerDocument, headless = false) {
+async function render(name: string, document: MakerDocument) {
   const projectDir = await write(name, document)
-  const png = await renderProject({ projectDir, assetsDir, width: WIDTH, height: HEIGHT, headless })
+  const png = await renderProject({ projectDir, assetsDir, width: WIDTH, height: HEIGHT })
   return { projectDir, pixels: decodePng(png) }
 }
 
@@ -193,13 +183,6 @@ const requestPreview = (id: string, ready: Promise<unknown> = Promise.resolve(),
     await ready
     return {
       install: { root: projects, assetsDir },
-      canRender: true,
-      canStream: true,
-      canEditLive: true,
-      canAnimateModels,
-      canWrapLoop: help.includes('wraploop'),
-      canAnimateLayers: help.includes('layer-keyframes'),
-      canRunEvents: help.includes('animation-events'),
       projects: [],
     }
   })
@@ -350,13 +333,6 @@ async function testScripts(id: string, document: MakerDocument) {
   const url = `maker-preview://project/${id}?v=1&test=${id}`
   const snapshot = async () => ({
     install: { root: projects, assetsDir },
-    canRender: true,
-    canStream: true,
-    canEditLive: true,
-    canAnimateModels: false,
-    canWrapLoop: false,
-    canAnimateLayers: false,
-    canRunEvents: false,
     projects: [],
   })
   const response = await makerPreviewResponse(
@@ -450,7 +426,7 @@ describe('scene project generator', () => {
     expect(document).toEqual(before)
   })
 
-  it.skipIf(!canStream)(
+  it.skipIf(!canDraw)(
     'seeks a path follower out and back on the live renderer',
     async () => {
       const document = pathScene()
@@ -523,7 +499,7 @@ describe('scene project generator', () => {
     expect(scene(doc).objects[0].origin.animation.options.children).toEqual([{ key: 'alpha' }])
   })
 
-  it.skipIf(!canStream || !help.includes('animation-events'))(
+  it.skipIf(!canDraw)(
     "runs a layer's animationEvent script at the event's frame",
     async () => {
       const document = composed(0)
@@ -616,7 +592,7 @@ describe('scene project generator', () => {
     expect(sample(2)).toEqual(sample(0))
   })
 
-  it.skipIf(!canStream || !help.includes('wraploop'))(
+  it.skipIf(!canDraw)(
     'renders the returning half of a relative loop at the preview position',
     async () => {
       const doc = animatedChild()
@@ -637,7 +613,7 @@ describe('scene project generator', () => {
       const projectDir = await write('wpx-wrap', doc)
       const reference = composed(0)
       reference.layers[2] = { ...reference.layers[2], origin: [270, 180] }
-      const middle = await render('wrap-midpoint', reference, true)
+      const middle = await render('wrap-midpoint', reference)
       const previous = process.env.LWE_FIXEDSTEP
       process.env.LWE_FIXEDSTEP = '0.25'
       try {
@@ -691,13 +667,13 @@ describe('scene project generator', () => {
     expect(JSON.parse(midway.values).default.WPX_31_origin).toBe('-50.00000 0.00000 0.00000')
   })
 
-  it.skipIf(!canStream)(
+  it.skipIf(!canDraw)(
     'seeks grouped keyframes to the same midpoint as a static child',
     async () => {
       const animated = animatedChild()
       const reference = composed(0)
       reference.layers[2] = { ...reference.layers[2], origin: [270, 180] }
-      const middle = await render('midpoint', reference, true)
+      const middle = await render('midpoint', reference)
       await write('wpx-grouped', animated)
       const preview = await openPreview('wpx-grouped')
       try {
@@ -748,7 +724,7 @@ describe('scene project generator', () => {
     ).toMatchObject(key)
   })
 
-  it.skipIf(!canStream)(
+  it.skipIf(!canDraw)(
     'plays saved keyframes and seeks the editable preview to the same pixels',
     async () => {
       const document = newDocument('animated', WIDTH, HEIGHT)
@@ -852,7 +828,7 @@ describe('scene project generator', () => {
     expect(JSON.parse(bindDocument(still).values).default).not.toHaveProperty('WPX_41_origin')
   })
 
-  it.skipIf(!canStream || !help.includes('layer-keyframes'))(
+  it.skipIf(!canDraw)(
     'plays saved text and group keys like the same layers set by hand',
     async () => {
       const { still, keyed } = lively()
@@ -862,20 +838,20 @@ describe('scene project generator', () => {
         layers: document.layers.filter(({ kind }) => kind !== 'particle'),
         timing: { fps: 1, length: 36000, mode: 'loop' as const },
       })
-      const expected = await render('still-layers', quiet(still), true)
-      const played = await render('keyed-layers', quiet(keyed), true)
+      const expected = await render('still-layers', quiet(still))
+      const played = await render('keyed-layers', quiet(keyed))
       expect(differingShare(played.pixels, expected.pixels)).toBeLessThan(0.002)
       const bare = {
         ...keyed,
         layers: keyed.layers.map((layer) => ({ ...layer, tracks: undefined })),
       }
-      const unkeyed = await render('unkeyed-layers', quiet(bare), true)
+      const unkeyed = await render('unkeyed-layers', quiet(bare))
       expect(differingShare(unkeyed.pixels, expected.pixels)).toBeGreaterThan(0.01)
     },
     60000,
   )
 
-  it.skipIf(!canStream || !help.includes('layer-keyframes'))(
+  it.skipIf(!canDraw)(
     "moves a child particle system at its parent's speed",
     async () => {
       // One particle falls from the middle; the brightest it gets a hundred pixels lower
@@ -941,23 +917,23 @@ describe('scene project generator', () => {
     30000,
   )
 
-  it.skipIf(!canStream || !help.includes('layer-keyframes'))(
+  it.skipIf(!canDraw)(
     'plays saved brightness keys in a headless render',
     async () => {
       const document = newDocument('brightness', WIDTH, HEIGHT)
       const image = document.layers[0]
       if (image.kind !== 'image') throw new Error('expected image')
       document.layers[0] = { ...image, tracks: { 'brightness.0': [{ frame: 0, value: 0.4 }] } }
-      const keyed = await render('keyed-brightness', document, true)
+      const keyed = await render('keyed-brightness', document)
       document.layers[0] = { ...image, brightness: 0.4 }
-      const still = await render('still-brightness', document, true)
+      const still = await render('still-brightness', document)
       expect(distinctColors(still.pixels)).toBeGreaterThan(100)
       expect(differingShare(keyed.pixels, still.pixels)).toBe(0)
     },
     30000,
   )
 
-  it.skipIf(!canStream)(
+  it.skipIf(!canDraw)(
     'isolates a SceneScript test and reports the failing property',
     async () => {
       const document = rippling()
@@ -1019,7 +995,7 @@ describe('scene project generator', () => {
     30000,
   )
 
-  it.skipIf(!canStream)(
+  it.skipIf(!canDraw)(
     'reports timer, caption and return type errors on their own property',
     async () => {
       const document = newDocument('script errors', WIDTH, HEIGHT)
@@ -1068,7 +1044,7 @@ describe('scene project generator', () => {
     30000,
   )
 
-  it.skipIf(!canStream)(
+  it.skipIf(!canDraw)(
     'draws what a caption script writes, with the whole script API',
     async () => {
       const draw = async (
@@ -1079,7 +1055,7 @@ describe('scene project generator', () => {
         const document = newDocument('caption', WIDTH, HEIGHT)
         Object.assign(document.layers[0], { visible: false })
         document.layers.push(caption(nextMakerId(document), scripts, text))
-        return (await render(name, document, true)).pixels
+        return (await render(name, document)).pixels
       }
       const [plain, returned, assigned, red] = await Promise.all([
         draw('caption-plain'),
@@ -1145,24 +1121,24 @@ describe('scene project generator', () => {
     expect(scene(document).objects[0]).not.toHaveProperty('color')
   })
 
-  it.skipIf(!canStream)(
+  it.skipIf(!canDraw)(
     'renders SceneScript on a layer and a shader constant headlessly',
     async () => {
       const document = rippling()
       const [layer] = document.layers
       if (layer.kind !== 'image') throw new Error('expected a picture')
-      const plain = await render('script-base', newDocument('base', WIDTH, HEIGHT), true)
-      const original = await render('script-original', document, true)
+      const plain = await render('script-base', newDocument('base', WIDTH, HEIGHT))
+      const original = await render('script-original', document)
       const zero = 'export function update() { return 0 }'
       document.layers[0] = {
         ...layer,
         effects: [{ ...layer.effects[0], scripts: { ripplestrength: zero } }],
       }
-      const flat = await render('script-effect', document, true)
+      const flat = await render('script-effect', document)
       expect(differingShare(plain.pixels, original.pixels)).toBeGreaterThan(0.1)
       expect(differingShare(plain.pixels, flat.pixels)).toBeLessThan(0.05)
       document.layers[0] = { ...layer, scripts: { alpha: zero } }
-      const hidden = await render('script-hidden', document, true)
+      const hidden = await render('script-hidden', document)
       expect(distinctColors(hidden.pixels)).toBeLessThan(4)
       // The renderer also takes opacity and scale on captions and solid colors
       const [scripts] = document.layers.map((entry) => entry.scripts)
@@ -1172,7 +1148,7 @@ describe('scene project generator', () => {
         { ...caption(52), scripts: { scale: 'export const update = () => new Vec3(0, 0, 0)' } },
         { ...caption(53), scripts: { pointsize: 'export const update = () => 1' } },
       )
-      const all = await render('script-all-hidden', document, true)
+      const all = await render('script-all-hidden', document)
       // A caption at size 1 still draws a few dots
       expect(differingShare(hidden.pixels, all.pixels)).toBeLessThan(0.001)
     },
@@ -1186,13 +1162,6 @@ describe('scene project generator', () => {
       const request = new Request('maker-preview://project/api?declarations')
       const response = await makerPreviewResponse(request, async () => ({
         install,
-        canRender: false,
-        canStream: false,
-        canEditLive: false,
-        canAnimateModels: false,
-        canWrapLoop: false,
-        canAnimateLayers: false,
-        canRunEvents: false,
         projects: [],
       }))
       return response.text()
@@ -1243,7 +1212,7 @@ describe('scene project generator', () => {
     expect(objects[3]).not.toHaveProperty('rate')
   })
 
-  it.skipIf(!canStream)(
+  it.skipIf(!canDraw)(
     'draws what scripts do to effect visibility, groups and the scene',
     async () => {
       const returns = (value: string) => `export function update() { return ${value} }`
@@ -1262,13 +1231,13 @@ describe('scene project generator', () => {
         }
         return document
       }
-      const plain = await render('visible-plain', picture(), true)
-      const tinted = await render('visible-tint', picture({ visible: true }), true)
+      const plain = await render('visible-plain', picture())
+      const tinted = await render('visible-tint', picture({ visible: true }))
       expect(differingShare(plain.pixels, tinted.pixels)).toBeGreaterThan(0.1)
       const off = picture({ visible: true, script: returns('false') })
       const on = picture({ visible: false, script: returns('true') })
-      const { pixels: turnedOff } = await render('visible-off', off, true)
-      const { pixels: turnedOn } = await render('visible-on', on, true)
+      const { pixels: turnedOff } = await render('visible-off', off)
+      const { pixels: turnedOn } = await render('visible-on', on)
       expect(differingShare(plain.pixels, turnedOff)).toBe(0)
       expect(differingShare(tinted.pixels, turnedOn)).toBe(0)
 
@@ -1277,13 +1246,13 @@ describe('scene project generator', () => {
         `let n = 0; export function update() { return n++ > ${frames} }`
       const late = picture()
       Object.assign(late.layers[0], { visible: false, scripts: { visible: after(3) } })
-      const { pixels: shown } = await render('visible-late', late, true)
+      const { pixels: shown } = await render('visible-late', late)
       expect(differingShare(plain.pixels, shown)).toBe(0)
       const both = picture({ visible: false, script: after(2) })
       Object.assign(both.layers[0], {
         scripts: { visible: 'let n = 0; export function update() { return n++ < 1 || n > 5 }' },
       })
-      const { pixels: back } = await render('visible-back', both, true)
+      const { pixels: back } = await render('visible-back', both)
       expect(differingShare(tinted.pixels, back)).toBe(0)
 
       // A red square in a group at the centre, over a scripted clear color
@@ -1305,7 +1274,7 @@ describe('scene project generator', () => {
         Object.assign(document, {
           scene: { values: {}, scripts: { clearcolor: returns('new Vec3(0, 0, 1)') } },
         })
-        return render(name, document, true)
+        return render(name, document)
       }
       const still = await grouped('group-still', {})
       expect([at(still, 420, 180), at(still, 320, 80)]).toEqual([
@@ -1326,7 +1295,7 @@ describe('scene project generator', () => {
     60000,
   )
 
-  it.skipIf(!canStream)(
+  it.skipIf(!canDraw)(
     'drives particle settings from a script',
     async () => {
       const particles = (scripts?: Record<string, string>) => {
@@ -1341,13 +1310,13 @@ describe('scene project generator', () => {
         })
         return document
       }
-      const seen = await render('particles', particles(), true)
+      const seen = await render('particles', particles())
       expect(distinctColors(seen.pixels)).toBeGreaterThan(4)
       const zero = 'export function update() { return 0 }'
-      const faded = await render('particles-alpha', particles({ alpha: zero }), true)
+      const faded = await render('particles-alpha', particles({ alpha: zero }))
       expect(distinctColors(faded.pixels)).toBeLessThan(4)
       const green = 'export function update() { return new Vec3(0, 1, 0) }'
-      const colored = await render('particles-color', particles({ colorn: green }), true)
+      const colored = await render('particles-color', particles({ colorn: green }))
       const brightest = (channel: number) =>
         colored.pixels.rgba.reduce(
           (most, value, index) => (index % 4 === channel ? Math.max(most, value) : most),
@@ -1359,7 +1328,7 @@ describe('scene project generator', () => {
     60000,
   )
 
-  it.skipIf(!canStream)(
+  it.skipIf(!canDraw)(
     'reports what scripts print and declare, and gives them the picked settings',
     async () => {
       const document = newDocument('settings', WIDTH, HEIGHT)
@@ -1419,7 +1388,7 @@ describe('scene project generator', () => {
     30000,
   )
 
-  it.skipIf(!canStream)(
+  it.skipIf(!canDraw)(
     'takes hue from 0 to 1 and wraps it, as Wallpaper Engine does',
     async () => {
       const document = newDocument('hue', WIDTH, HEIGHT)
@@ -1427,7 +1396,7 @@ describe('scene project generator', () => {
       const script = `import * as WEColor from 'WEColor'
         export const update = () => WEColor.hsv2rgb({ x: 4 + WEColor.rgb2hsv(new Vec3(0, 1, 0)).x, y: 1, z: 1 })`
       Object.assign(document, { scene: { values: {}, scripts: { clearcolor: script } } })
-      expect(at(await render('hue', document, true), 320, 180)).toEqual([0, 255, 0])
+      expect(at(await render('hue', document), 320, 180)).toEqual([0, 255, 0])
     },
     30000,
   )
@@ -2116,7 +2085,7 @@ describe('scene project generator', () => {
     }
   })
 
-  it.skipIf(!canRender)(
+  it.skipIf(!canDraw)(
     'renders a project with two effects to a frame that shows them',
     async () => {
       const plain = newDocument('plain', WIDTH, HEIGHT)
@@ -2158,7 +2127,7 @@ describe('scene project generator', () => {
     60_000,
   )
 
-  it.skipIf(!canStream)(
+  it.skipIf(!canDraw)(
     'plays the animations picked for a puppet, and draws a 3D model',
     async () => {
       const document = newDocument('models', WIDTH, HEIGHT)
@@ -2188,7 +2157,7 @@ describe('scene project generator', () => {
       })
       const red = async (animations: ReturnType<typeof play>[]) => {
         document.layers.splice(1, 2, { ...puppet, puppet: { ...puppet.puppet, animations } })
-        const frame = await render('models', document, true)
+        const frame = await render('models', document)
         // Its place, one size to the right, one size down, and both
         return [
           [300, 100],
@@ -2212,11 +2181,11 @@ describe('scene project generator', () => {
         size: 100,
         rotation: [0, 0, 0],
       })
-      const frame = await render('models', document, true)
+      const frame = await render('models', document)
       const [r, g, b] = at(frame, 500, 250)
       expect(g).toBeGreaterThan(Math.max(r, b) + 40)
       expect(at(frame, 560, 250)).toEqual(
-        at(await render('plain', newDocument('plain', WIDTH, HEIGHT), true), 560, 250),
+        at(await render('plain', newDocument('plain', WIDTH, HEIGHT)), 560, 250),
       )
     },
     60_000,
@@ -2291,7 +2260,7 @@ describe('scene project generator', () => {
     }
   })
 
-  it.skipIf(!canStream)(
+  it.skipIf(!canDraw)(
     'swings the part of a picture a bone holds, and leaves the rest',
     async () => {
       const projectDir = path.join(projects, 'wpx-boned')
@@ -2304,7 +2273,7 @@ describe('scene project generator', () => {
         encodeTex({ width: 200, height: 40, rgba: red }),
       )
       const isRed = async (document: MakerDocument) => {
-        const frame = await render('wpx-boned', document, true)
+        const frame = await render('wpx-boned', document)
         // Its left end, its right end, and straight up from the middle
         return [
           [240, 180],
@@ -2318,7 +2287,7 @@ describe('scene project generator', () => {
     60_000,
   )
 
-  it.skipIf(!canStream)(
+  it.skipIf(!canDraw)(
     'lights a 3D model from each shape of light, and leaves pictures as they are',
     async () => {
       const document = newDocument('lit', WIDTH, HEIGHT)
@@ -2351,7 +2320,7 @@ describe('scene project generator', () => {
             ...light,
           })
         }
-        const frame = await render('lit', document, true)
+        const frame = await render('lit', document)
         return { model: at(frame, 330, 190), picture: at(frame, 40, 40) }
       }
       const dark = await shine()
@@ -2365,7 +2334,7 @@ describe('scene project generator', () => {
     60_000,
   )
 
-  it.skipIf(!canAnimateModels)(
+  it.skipIf(!canDraw)(
     'draws a 3D model without normals, and plays one’s animation',
     async () => {
       const document = newDocument('wpx-moving', WIDTH, HEIGHT)
@@ -2392,17 +2361,17 @@ describe('scene project generator', () => {
         const [r, g, b] = at(frame, x, 180)
         return g > Math.max(r, b) + 40
       }
-      const frame = await render('wpx-moving', document, true)
+      const frame = await render('wpx-moving', document)
       // The square, and the one that keeps a square to the right of its place
       expect([80, 300, 400].map((x) => green(frame, x))).toEqual([true, false, true])
     },
     60_000,
   )
 
-  it.skipIf(!canStream)(
+  it.skipIf(!canDraw)(
     'draws a composition layer’s layers into it, blurred together and cut to its size',
     async () => {
-      const plain = await render('composed', composed(0), true)
+      const plain = await render('composed', composed(0))
       expect(at(plain, 270, 115)).toEqual([255, 0, 0])
       expect(at(plain, 270, 215)).toEqual([0, 0, 0])
       expect(at(plain, 400, 180)).toEqual([0, 0, 255])
@@ -2415,12 +2384,12 @@ describe('scene project generator', () => {
       const layer = blurred.layers[4]
       if (layer.kind !== 'image') throw new Error('expected the composition layer')
       layer.effects.push({ id: 40, effect: 'blur', visible: true, values: { scale: '4 4' } })
-      const soft = await render('composed-blurred', blurred, true)
+      const soft = await render('composed-blurred', blurred)
       expect(at(soft, 324, 180)[0]).toBeGreaterThan(10)
       expect(at(soft, 346, 180)[2]).toBeGreaterThan(10)
       expect(at(soft, pastLayerEdge, 180)).toEqual([0, 0, 0])
 
-      const moved = await render('composed-moved', composed(100), true)
+      const moved = await render('composed-moved', composed(100))
       expect(at(moved, 270, 180)).toEqual([0, 0, 0])
       expect(at(moved, 370, 180)).toEqual([255, 0, 0])
       expect(at(moved, 500, 180)).toEqual([0, 0, 255])
@@ -2428,13 +2397,13 @@ describe('scene project generator', () => {
     60_000,
   )
 
-  it.skipIf(!canStream)(
+  it.skipIf(!canDraw)(
     'draws a tilted picture narrower, and its near side taller in perspective',
     async () => {
       const shown = (frame: Awaited<ReturnType<typeof render>>, points: [number, number][]) =>
         points.map(([x, y]) => at(frame, x, y).some((channel) => channel > 0))
 
-      const flat = await render('tilted', tiltedDocument(false), true)
+      const flat = await render('tilted', tiltedDocument(false))
       const [left, right, top] = [270, 370, 120]
       expect(
         shown(flat, [
@@ -2452,7 +2421,7 @@ describe('scene project generator', () => {
       ).toEqual([true, true, true])
 
       // The camera is 180 px away: the near side is drawn 1.93 times as large, the far side 0.68
-      const deep = await render('tilted-deep', tiltedDocument(true), true)
+      const deep = await render('tilted-deep', tiltedDocument(true))
       expect(
         shown(deep, [
           [221, 180],
@@ -2473,17 +2442,17 @@ describe('scene project generator', () => {
     60_000,
   )
 
-  it.skipIf(!canStream)(
+  it.skipIf(!canDraw)(
     'turns captions, and solids in a turned group, flat or in perspective',
     async () => {
       const draw = async (name: string, layers: MakerLayer[]) => {
         const document = newDocument(name, WIDTH, HEIGHT)
         return lit(
-          await render(
-            name,
-            { ...document, layers, scene: { values: { clearcolor: '0 0 0' } } },
-            true,
-          ),
+          await render(name, {
+            ...document,
+            layers,
+            scene: { values: { clearcolor: '0 0 0' } },
+          }),
         )
       }
       const plain = await draw('caption', [captionLayer({})])
@@ -2530,22 +2499,19 @@ describe('scene project generator', () => {
     60_000,
   )
 
-  it.skipIf(!canStream)(
-    'renders the same frame off screen, and exits on its own once it is written',
+  it.skipIf(!canDraw)(
+    'renders a frame off screen, and exits on its own once it is written',
     async () => {
-      const windowed = await render('windowed', rippling())
       const started = Date.now()
-      const offscreen = await render('offscreen', rippling(), true)
+      const offscreen = await render('offscreen', rippling())
       expect(Date.now() - started).toBeLessThan(10_000)
       expect(offscreen.pixels.width).toBe(WIDTH)
       expect(distinctColors(offscreen.pixels)).toBeGreaterThan(1000)
-      // The ripple moves with time, so two captures are close but not identical
-      expect(differingShare(windowed.pixels, offscreen.pixels, 48)).toBeLessThan(0.05)
     },
     60_000,
   )
 
-  it.skipIf(!canStream)(
+  it.skipIf(!canDraw)(
     'streams moving frames until the stream is cancelled, which stops the renderer',
     async () => {
       const projectDir = await write('streamed', rippling())
@@ -2578,7 +2544,7 @@ describe('scene project generator', () => {
     60_000,
   )
 
-  it.skipIf(!canStream)(
+  it.skipIf(!canDraw)(
     'sends a frame equal to the last one only three times a second',
     async () => {
       const projectDir = await write('still', newDocument('still', WIDTH, HEIGHT))
@@ -2600,7 +2566,7 @@ describe('scene project generator', () => {
     60_000,
   )
 
-  it.skipIf(!canStream)(
+  it.skipIf(!canDraw)(
     'shows an edit in the running preview as a fresh start would draw it',
     async () => {
       await write('wpx-live', composed(0))

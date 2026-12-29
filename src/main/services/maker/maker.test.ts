@@ -189,18 +189,12 @@ describe('MakerService', () => {
     expect((await saves).every(({ success }) => success)).toBe(true)
   })
 
-  it('lists the readable projects and what the installed renderer can preview', async () => {
+  it('lists the readable projects', async () => {
     const broken = path.join(path.dirname(project), 'wpx-broken')
     fs.mkdirSync(broken)
     fs.writeFileSync(path.join(broken, 'maker.json'), '{"version":1}')
 
     expect(await app.run(maker.snapshot)).toMatchObject({
-      canRender: true,
-      canStream: true,
-      canEditLive: true,
-      canWrapLoop: true,
-      canAnimateLayers: true,
-      canRunEvents: true,
       projects: [{ id: ID, path: project, document: { title: 'Dusk' } }],
     })
     fs.rmSync(broken, { recursive: true })
@@ -365,12 +359,6 @@ describe('MakerService', () => {
     const read = (file: string) => fs.readFileSync(path.join(project, file))
     const json = (file: string) => JSON.parse(read(file).toString())
     const engine = path.join(env.bin.binDir, 'lovely')
-    /** Runs `use` with the engine as up to 1.4.0, which can't say whether it draws a model. */
-    const onOlderEngine = async <A>(use: () => Promise<A>): Promise<A> => {
-      const current = fs.readFileSync(engine, 'utf8')
-      fs.writeFileSync(engine, current.replace('--check-model <file>', ''))
-      return use().finally(() => fs.writeFileSync(engine, current))
-    }
     beforeEach(() => {
       fs.rmSync(source, { recursive: true, force: true })
       const shaders = path.join(env.steam.assetsDir, 'shaders')
@@ -547,22 +535,17 @@ describe('MakerService', () => {
       ])
     })
 
-    it('makes a moving 3D model of an FBX file, or a still one for an older renderer', async () => {
+    it('makes a moving 3D model of an FBX file', async () => {
       // A bar that bends in the middle, made in Blender
       const fbx = fileURLToPath(new URL('./fixtures/bend.fbx', import.meta.url))
-      expect(await onOlderEngine(() => add(fbx))).toMatchObject({ success: true })
-      const [, still] = json('maker.json').layers
-      expect(still).toMatchObject({ kind: 'model', name: 'bend' })
-      expect(still).not.toHaveProperty('rig')
-      expect(read('models/bend.mdl').toString('latin1', 0, 8)).toBe('MDLV0019')
-
       expect(await add(fbx)).toMatchObject({ success: true })
-      expect(json('maker.json').layers[2]).toMatchObject({
+      expect(json('maker.json').layers[1]).toMatchObject({
         kind: 'model',
+        name: 'bend',
         rig: { clips: [{ frames: 30 }] },
       })
 
-      const { model } = await readModelScene(fbx, fs.readFileSync(fbx), async () => null, true)
+      const { model } = await readModelScene(fbx, fs.readFileSync(fbx), async () => null)
       expect(readMdl(writeMdl(model))).toMatchObject({
         puppet: false,
         clips: [{ id: 1, frames: 30 }],
@@ -608,9 +591,9 @@ describe('MakerService', () => {
       }
     })
 
-    it('asks a newer renderer about other formats, and plays a 3D model’s animations', async () => {
+    it('asks Lovely about other formats, and plays a 3D model’s animations', async () => {
       const old = fs.readFileSync(engine, 'utf8')
-      const upgrade = (answer: string) =>
+      const answers = (answer: string) =>
         fs.writeFileSync(
           engine,
           old.replace('\n', `\nif [ "$1" = --check-model ]; then ${answer}; fi\n`),
@@ -619,15 +602,14 @@ describe('MakerService', () => {
       const flat = writeModelFile(source, 'flat.mdl', squareMdl('materials/sign.json', 2, 0x9))
       const moving = writeModelFile(source, 'moving.mdl', puppetMdl('materials/sign.json', 2, true))
       try {
-        upgrade('echo "unsupported vertex layout"; exit 1')
-        expect((await app.run(maker.snapshot)).canAnimateModels).toBe(true)
+        answers('echo "unsupported vertex layout"; exit 1')
         expect(await add(flat)).toEqual({
           success: false,
           error: 'Lovely can’t draw this model: unsupported vertex layout',
         })
-        upgrade('echo puppet; exit 0')
+        answers('echo puppet; exit 0')
         expect(await add(flat)).toMatchObject({ error: expect.stringMatching(/as a 3D model/) })
-        upgrade('echo model; exit 0')
+        answers('echo model; exit 0')
         expect(await add(flat)).toMatchObject({ success: true })
         expect(await add(moving)).toMatchObject({ success: true })
       } finally {
@@ -654,13 +636,12 @@ describe('MakerService', () => {
         ['lost.mdl', puppetMdl('materials/lost.json', 64), /needs materials\/lost\.json/],
         ['away.mdl', puppetMdl('../../secret.json', 64), /outside its project/],
         ['odd.mdl', squareMdl('materials/models/odd.json', 2), /needs shaders\/its_own\.vert/],
-        ['bare.mdl', squareMdl('materials/background.json', 2, 0x9), /takes a newer Lovely/],
         // The new project's own picture has these names
         ['same.mdl', squareMdl('materials/background.json', 2), /already has a different/],
       ]
       for (const [name, data, error] of cases) {
         const file = writeModelFile(source, name, data)
-        expect(await onOlderEngine(() => add(file)), name).toEqual({
+        expect(await add(file), name).toEqual({
           success: false,
           error: expect.stringMatching(error),
         })

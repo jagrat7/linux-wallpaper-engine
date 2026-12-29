@@ -20,6 +20,14 @@ export const searchPath: Effect.Effect<string> = Effect.orDie(
 )
 
 /**
+ * The folder of another build of Lovely to run instead of the one that ships with
+ * the app (WALLPAPERX_ENGINE), for work on the engine and for tests.
+ */
+export const engineOverride: Effect.Effect<Option.Option<string>> = Effect.orDie(
+  Config.option(Config.String('WALLPAPERX_ENGINE')),
+)
+
+/**
  * What `bun dev` (scripts/app.mjs) started this process with: the renderer's dev
  * server (VITE_DEV_SERVER_URL), and what to open (DEV_TARGET, `desktop` when it
  * is unset or not one of DEV_TARGETS).

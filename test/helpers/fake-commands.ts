@@ -2,10 +2,9 @@ import { spawn } from 'node:child_process'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { WALLPAPER_ENGINE_BACKEND, type Backend } from '@wallpaperx/contracts/provider'
 
 // Fake host programs for tests: a `lovely` that stays alive, display
-// tools, the desktop portal and package managers. Each one is a bash script in a
+// tools and the desktop portal. Each one is a bash script in a
 // test environment's own bin folder, put first on PATH, so the app runs its real
 // code against them. Every fake exports the environment's run marker
 // (`LWE_TEST_RUN=<uuid>`), so cleanup kills only what this run started, never
@@ -39,60 +38,6 @@ const writeScript = (bin: FakeBin, name: string, body: string) => {
   return file
 }
 
-const fixture = (name: string) =>
-  fs.readFileSync(
-    new URL(`../../src/main/services/backends/fixtures/${name}`, import.meta.url),
-    'utf8',
-  )
-
-/**
- * What a backend prints for the help the app reads (`Backend.requires.helpArgs`):
- * `lovely --help` as our fork's 1.5.0 release prints it, listing
- * every flag the renderer and the maker pass, and `engineUpstream` as upstream's
- * `ApplicationContext.cpp` (read 2026-10-28) prints it, without `--headless` and
- * `--frame-stream`; `awww img --help` as clap prints it, from awww 0.12.1, and
- * `awwwImgNoCache` as later builds (awww's `main` since 2bc35c9) print it, with
- * `--no-cache`; and `swaybg --help`
- * on stdout, from the `usage` string of swaybg's `main.c`: `swaybg` as 1.0 to 1.2.0
- * print it, and `swaybgArgNames` as 1.2.1 and 1.2.2 do, with argument names.
- */
-export const BACKEND_HELP = {
-  engine: fixture('lovely-help.txt'),
-  engineUpstream: fixture('linux-wallpaperengine-help-upstream.txt'),
-  awwwImg: fixture('awww-img-help.txt'),
-  awwwImgNoCache: fixture('awww-img-help-no-cache.txt'),
-  swaybg: fixture('swaybg-help-1.0.txt'),
-  swaybgArgNames: fixture('swaybg-help-1.2.2.txt'),
-} as const
-
-/**
- * The app's own Lovely, downloaded from our fork's release, with
- * `requires.since` held at 1.2.0. The app's `since` moves to the fork's latest
- * release at each app release; tests of versions read this one, so they don't.
- */
-export const FORK_ENGINE: Backend = {
-  ...WALLPAPER_ENGINE_BACKEND,
-  requires: { ...WALLPAPER_ENGINE_BACKEND.requires!, since: '1.2.0' },
-}
-
-/**
- * Lovely as if package managers held it: a `-git` build in the
- * AUR and chaotic-aur, and nixpkgs. The app's own backend downloads our fork's
- * release instead (`packages.release`); this one keeps the package-manager routes,
- * which swaybg and awww also take, tested on a program that is built from source.
- */
-export const PACKAGED_ENGINE: Backend = {
-  ...FORK_ENGINE,
-  packages: {
-    pacman: 'lovely-git',
-    aur: 'lovely-git',
-    nix: 'lovely',
-  },
-}
-
-/** Bash that prints `text` exactly, for a fake's help. */
-export const printText = (text: string): string => `cat <<'LWE_TEXT_END'\n${text}LWE_TEXT_END`
-
 /**
  * The fake `lovely`. It writes its argv, NUL separated and ended
  * by a record separator, to `backend.<pid>.args`, then `exec`s `sleep` under the command line
@@ -101,26 +46,17 @@ export const printText = (text: string): string => `cat <<'LWE_TEXT_END'\n${text
  * value holding `exit-early` dies at once, as a backend that cannot
  * load its wallpaper does. A wallpaper folder holding `backend-stderr.txt` has
  * that written to stderr, and one holding `backend-exits` dies after writing it.
- * `--help` prints the real help (`BACKEND_HELP.engine`) and exits, as the real one
- * does, so the app's check of its version passes and never leaves a backend running.
  * `--check-model` says every file is a model it can draw.
  *
  * With `real`, the path of a real Lovely, it records its argv the
- * same way and then becomes that program, with the same pid and run marker, and
- * `--help` reaches the real one.
+ * same way and then becomes that program, with the same pid and run marker.
  */
 export const writeFakeBackend = (bin: FakeBin, real?: string): string =>
   writeScript(
     bin,
     'lovely',
     [
-      ...(real === undefined
-        ? [
-            `if [ "$*" = --help ]; then ${printText(BACKEND_HELP.engine)}\nexit 0; fi`,
-            `if [ "$*" = --version ]; then printf '%s\\n' ${quote(WALLPAPER_ENGINE_BACKEND.requires?.since ?? '')}; exit 0; fi`,
-            'if [ "$1" = --check-model ]; then echo model; exit 0; fi',
-          ]
-        : []),
+      ...(real === undefined ? ['if [ "$1" = --check-model ]; then echo model; exit 0; fi'] : []),
       `printf '%s\\0' "$@" $'\\x1e' > ${quote(bin.logDir)}/backend.$$.args`,
       ...(real === undefined
         ? [
@@ -137,139 +73,6 @@ export const writeFakeBackend = (bin: FakeBin, real?: string): string =>
         : [`exec -a lovely ${quote(real)} "$@"`]),
     ].join('\n'),
   )
-
-/**
- * A fake `swaybg`, in place of the guarded stub. Like the fake
- * `lovely`, it records its argv to `backend.<pid>.args`, so
- * `liveBackends` lists it with its command line `swaybg <args>`, and stays alive
- * under that name. An `--image` path holding `exit-early` dies at once, as swaybg
- * does with an image it cannot read. `--help` prints `help` on stdout and exits.
- */
-export const writeFakeSwaybg = (bin: FakeBin, help: string = BACKEND_HELP.swaybg): string =>
-  writeScript(
-    bin,
-    'swaybg',
-    [
-      `if [ "$*" = --help ]; then ${printText(help)}\nexit 0; fi`,
-      `printf '%s\\0' "$@" $'\\x1e' > ${quote(bin.logDir)}/backend.$$.args`,
-      'case " $* " in *exit-early*) echo "Failed to load image" >&2; exit 1;; esac',
-      'exec -a "swaybg $*" sleep 600',
-    ].join('\n'),
-  )
-
-/** The variables a fake awww records from its environment: the cache home, and those the app must not pass on. */
-const AWWW_RECORDED_VARS = '${!AWWW_@} INVERT_Y NOTIFY_SOCKET XDG_CACHE_HOME'
-
-// Appends one line of `name=value ` for each recorded variable that is set to `file`
-const recordAwwwEnv = (file: string) =>
-  `for name in ${AWWW_RECORDED_VARS}; do [ -n "\${!name+set}" ] && printf '%s=%s ' "$name" "\${!name}"; done >> ${file}; echo >> ${file}`
-
-// Reads `--namespace <n>`, `--namespace=<n>` or `-n <n>` from the arguments into $namespace
-const AWWW_NAMESPACE_OF_ARGS = [
-  'namespace=""',
-  'args=("$@")',
-  'for ((i = 0; i < ${#args[@]}; i++)); do',
-  '  case "${args[i]}" in --namespace|-n) namespace="${args[i+1]}";; --namespace=*) namespace="${args[i]#--namespace=}";; esac',
-  'done',
-].join('\n')
-
-/**
- * A fake awww: `awww-daemon` and the `awww` client, in place of the guarded stub.
- *
- * `awww-daemon` records its argv to `backend.<pid>.args`, so `liveBackends`
- * lists it as `awww-daemon <args>`, records its environment to
- * `awww-daemon.<pid>.env`, writes its pid to `awww-daemon.<namespace>.pid` as
- * the socket it listens on, and stays alive under that name. While
- * `awww-daemon.fail` is in the log folder, it prints that file and exits at
- * once, as the real one does without a layer shell.
- *
- * `awww` records each call (`callsOf(bin, 'awww')`) and its environment
- * (`awww.env`, one line a call). `img --help` prints `help`. Every other command
- * needs the daemon of its `--namespace` alive, or fails as the real one does
- * ("Socket file not found"). `img` refuses `--no-cache` when `help` lacks it,
- * with awww 0.12.1's message, and fails on an image path holding `exit-early` and on a
- * screen with an `awww.fail.<screen>` file.
- * What each daemon shows is kept in `awww-daemon.<pid>.shown`, one
- * `<screen>\t<image>` line a draw and `<screen>\t-` a clear: read it with `awwwShown`.
- */
-export const writeFakeAwww = (bin: FakeBin, help: string = BACKEND_HELP.awwwImgNoCache): void => {
-  const log = quote(bin.logDir)
-  writeScript(
-    bin,
-    'awww-daemon',
-    [
-      // Without a layer shell the real daemon exits at once, saying why
-      `if [ -e ${log}/awww-daemon.fail ]; then cat ${log}/awww-daemon.fail >&2; exit 1; fi`,
-      `printf '%s\\0' "$@" $'\\x1e' > ${log}/backend.$$.args`,
-      recordAwwwEnv(`${log}/awww-daemon.$$.env`),
-      AWWW_NAMESPACE_OF_ARGS,
-      `echo $$ > ${log}/"awww-daemon.$namespace.pid"`,
-      'exec -a "awww-daemon $*" sleep 600',
-    ].join('\n'),
-  )
-  const refuseNoCache = help.includes('--no-cache')
-    ? ':'
-    : `case " $* " in *" --no-cache "*) printf '%s\\n' "error: unexpected argument '--no-cache' found" "" "  tip: to pass '--no-cache' as a value, use '-- --no-cache'" >&2; exit 2;; esac`
-  writeScript(
-    bin,
-    'awww',
-    [
-      `if [ "$1 $2" = "img --help" ]; then ${printText(help)}\nexit 0; fi`,
-      recordAwwwEnv(`${log}/awww.env`),
-      AWWW_NAMESPACE_OF_ARGS,
-      `daemon=$(cat ${log}/"awww-daemon.$namespace.pid" 2>/dev/null)`,
-      'if [ -z "$daemon" ] || ! kill -0 "$daemon" 2>/dev/null; then',
-      '  echo "Error: Socket file not found. Are you sure awww-daemon is running?" >&2; exit 1',
-      'fi',
-      'outputs=""',
-      'for ((i = 0; i < ${#args[@]}; i++)); do case "${args[i]}" in --outputs|-o) outputs="${args[i+1]}";; esac; done',
-      `shown=${log}/awww-daemon.$daemon.shown`,
-      'case "$1" in',
-      '  img)',
-      `    ${refuseNoCache}`,
-      '    image="${args[-1]}"',
-      '    case "$image" in *exit-early*) echo "failed to decode image" >&2; exit 1;; esac',
-      `    if [ -e ${log}/"awww.fail.$outputs" ]; then echo "no such output" >&2; exit 1; fi`,
-      `    for screen in \${outputs//,/ }; do printf '%s\\t%s\\n' "$screen" "$image" >> "$shown"; done`,
-      '    ;;',
-      `  clear) for screen in \${outputs//,/ }; do printf '%s\\t-\\n' "$screen" >> "$shown"; done ;;`,
-      'esac',
-      'exit 0',
-    ].join('\n'),
-  )
-}
-
-/** What the awww daemon `pid` shows on each screen, from the fake client's draws: an image path, or `-` once cleared. */
-export const awwwShown = (bin: FakeBin, pid: number): Map<string, string> => {
-  let text = ''
-  try {
-    text = fs.readFileSync(path.join(bin.logDir, `awww-daemon.${pid}.shown`), 'utf8')
-  } catch {
-    /* it drew nothing */
-  }
-  const shown = new Map<string, string>()
-  for (const line of text.split('\n')) {
-    const tab = line.indexOf('\t')
-    if (tab > 0) shown.set(line.slice(0, tab), line.slice(tab + 1))
-  }
-  return shown
-}
-
-/** The variables each awww call or daemon ran with, one record a run, from `awww.env` and `awww-daemon.<pid>.env`. */
-export const awwwEnvironments = (bin: FakeBin): Record<string, string>[] =>
-  fs
-    .readdirSync(bin.logDir)
-    .filter((file) => file === 'awww.env' || /^awww-daemon\.\d+\.env$/.test(file))
-    .flatMap((file) => fs.readFileSync(path.join(bin.logDir, file), 'utf8').split('\n'))
-    .filter((line) => line.trim())
-    .map((line) =>
-      Object.fromEntries(
-        line
-          .trim()
-          .split(' ')
-          .map((pair) => [pair.slice(0, pair.indexOf('=')), pair.slice(pair.indexOf('=') + 1)]),
-      ),
-    )
 
 /** One monitor a fake display tool reports. */
 export interface FakeMonitor {
@@ -362,9 +165,7 @@ export interface StubAnswer {
 
 /**
  * A stub of `name` that records its calls and answers from `answers`, the first
- * match winning; with no match it fails with exit code 127. For package-manager
- * owner lookups (`pacman -Qo`, `dpkg -S`, `rpm -qf`) and anything else a fast
- * test must never run for real, such as `pkexec` or `sudo`.
+ * match winning; with no match it fails with exit code 127.
  */
 export const writeStub = (bin: FakeBin, name: string, answers: readonly StubAnswer[] = []) => {
   const cases = answers.map(({ args, stdout = '', stderr = '', script = '', exitCode = 0 }) => {
@@ -385,30 +186,6 @@ export const writeStub = (bin: FakeBin, name: string, answers: readonly StubAnsw
     ].join('\n'),
   )
 }
-
-/** Programs a fast test must never run for real. Each is stubbed to fail until a test answers it. */
-export const GUARDED_COMMANDS = [
-  'pkexec',
-  'sudo',
-  'pacman',
-  'yay',
-  'paru',
-  'dpkg',
-  'dpkg-query',
-  'apt',
-  'apt-get',
-  'rpm',
-  'dnf',
-  'zypper',
-  'flatpak',
-  'nix',
-  'nix-env',
-  'awww',
-  'swww',
-  'swaybg',
-  // Lists the user's own processes, such as their real swaybg; a test answers it with its own
-  'ps',
-] as const
 
 /** The argv of every call of fake `name`, oldest first. */
 export const callsOf = (bin: FakeBin, name: string): string[][] => {

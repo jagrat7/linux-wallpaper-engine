@@ -16,7 +16,7 @@ import {
 import { WallpaperRpcs } from '../../../shared/rpc/wallpaper'
 import { CompatibilityService } from '../../services/compatibility'
 import { ProviderService } from '../../services/providers/provider'
-import { RendererService } from '../../services/renderers/renderer'
+import { RendererService } from '../../services/renderer/renderer'
 import { RotationService } from '../../services/rotation/rotation'
 import { SettingsService } from '../../services/settings'
 import { SupervisorService } from '../../services/supervisor/supervisor'
@@ -99,26 +99,18 @@ export const WallpaperHandlers = WallpaperRpcs.toLayer(
       })
 
     // An installed wallpaper, preferring one that is not already showing. Only what
-    // is on disk now: a wallpaper saved before its files went cannot play. In window
-    // mode, only one that can open in the window
+    // is on disk now: a wallpaper saved before its files went cannot play
     const applyRandom = (screen?: string) =>
       Effect.gen(function* () {
-        const installed = yield* provider.readLibrary({ settled: true })
-        if (installed.length === 0) return { success: false, error: 'No wallpapers installed' }
-        const { windowMode } = yield* settings.loadSettings
-        const wallpapers = windowMode
-          ? installed.filter(({ kind }) => KIND_CAPABILITIES[kind].windowed)
-          : installed
-        if (wallpapers.length === 0) {
-          return { success: false, error: 'No installed wallpaper can open in window mode' }
-        }
+        const wallpapers = yield* provider.readLibrary({ settled: true })
+        if (wallpapers.length === 0) return { success: false, error: 'No wallpapers installed' }
 
         const showing = new Set(
           [...supervisor.screens().values()].map(({ item }) => item.wallpaperId),
         )
         const pick = pickRandomWallpaper(wallpapers, showing)
         const result = yield* showWallpaper(wallpaperKey(pick.provider, pick.id), pick.kind, screen)
-        return { ...result, wallpaperTitle: pick.title, wallpaperKind: pick.kind }
+        return { ...result, wallpaperTitle: pick.title }
       })
 
     const stop = (screen?: string | string[]) =>
@@ -240,12 +232,7 @@ export const WallpaperHandlers = WallpaperRpcs.toLayer(
     })
 
     return {
-      'wallpaper.getWallpapers': () =>
-        provider.readCatalog({
-          wallpaperEngineShowing: [...supervisor.screens().values()].some(
-            ({ live, item }) => live && item.kind === 'wallpaper-engine',
-          ),
-        }),
+      'wallpaper.getWallpapers': () => provider.readCatalog(),
       'wallpaper.invalidateCache': () => Effect.as(provider.refreshLibrary(), success),
       'wallpaper.remove': ({ id }) =>
         provider.mutate({ kind: 'remove', id }).pipe(Effect.catchTag('ProviderRejected', refused)),

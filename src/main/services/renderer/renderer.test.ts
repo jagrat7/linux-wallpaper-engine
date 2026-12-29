@@ -2,28 +2,23 @@ import * as fs from 'node:fs'
 import * as path from 'node:path'
 import fc from 'fast-check'
 import { Effect } from 'effect'
-import { afterAll, beforeAll, describe, expect, it } from 'vite-plus/test'
+import { afterAll, beforeAll, expect, it } from 'vite-plus/test'
 import { DEFAULT_SETTINGS, type AppSettings } from '@wallpaperx/contracts/app'
-import { WALLPAPER_ENGINE_BACKEND } from '@wallpaperx/contracts/provider'
 import type { RenderSession, StartError } from '@wallpaperx/contracts/renderer'
-import {
-  BACKEND_NOT_INSTALLED_ERROR_MESSAGE,
-  type WallpaperOverrides,
-} from '@wallpaperx/contracts/wallpaper'
+import type { ScreenItem, WallpaperOverrides } from '@wallpaperx/contracts/wallpaper'
 import { bootApp, type TestApp } from '#test/helpers/app'
 import { params, timeout, wallpaperOverrides } from '#test/helpers/arbitraries'
-import { BACKEND_HELP, waitFor } from '#test/helpers/fake-commands'
+import { processAlive, waitFor } from '#test/helpers/fake-commands'
 import { createTestEnv } from '#test/helpers/test-env'
-import { WallpaperRpcs } from '../../../../shared/rpc/wallpaper'
+import { WallpaperRpcs } from '../../../shared/rpc/wallpaper'
 import { inProcessCaller } from '#test/helpers/rpc'
-import { WallpaperHandlers } from '../../../rpc/routes/wallpaper'
-import { CompatibilityService } from '../../compatibility'
-import { SettingsService } from '../../settings'
-import { SupervisorService } from '../../supervisor/supervisor'
-import { RendererService } from '../renderer'
+import { WallpaperHandlers } from '../../rpc/routes/wallpaper'
+import { CompatibilityService } from '../compatibility'
+import { SettingsService } from '../settings'
+import { SupervisorService } from '../supervisor/supervisor'
+import { RendererService } from './renderer'
 
-// The command lines the Wallpaper Engine renderer builds for Lovely,
-// read from the fake backend's argv, for generated settings and saved overrides,
+// The command lines the renderer builds for Lovely on X11 and in window mode, read from the fake backend's argv, for generated settings and saved overrides,
 // which it reads each time it starts.
 
 const env = createTestEnv({ wallpapers: [{ id: '500000001' }, { id: 'exit-early' }] })
@@ -123,7 +118,6 @@ it(
   'starts the backend with the command line the settings and saved overrides give',
   async () => {
     const rendererService = app.service(RendererService)
-    const wallpaperEngineRenderer = rendererService.renderers['lovely']
     const { debugLog } = rendererService
     const settingsService = app.service(SettingsService)
 
@@ -152,7 +146,7 @@ it(
           )
 
           const started = await startResult(
-            wallpaperEngineRenderer.start({
+            rendererService.start({
               screens,
               item: { kind: 'wallpaper-engine', wallpaperId: KEY },
               onExit: () => {},
@@ -185,11 +179,11 @@ it(
 )
 
 it('reports a backend that dies at once, and records the wallpaper as broken', async () => {
-  const wallpaperEngineRenderer = app.service(RendererService).renderers['lovely']
+  const rendererService = app.service(RendererService)
   const compatibilityService = app.service(CompatibilityService)
 
   const started = await startResult(
-    wallpaperEngineRenderer.start({
+    rendererService.start({
       screens: [env.screen('DP-1')],
       item: { kind: 'wallpaper-engine', wallpaperId: 'steam:exit-early' },
       onExit: () => {
@@ -207,152 +201,82 @@ it('reports a backend that dies at once, and records the wallpaper as broken', a
   expect(map['steam:exit-early']).toBe('broken')
 })
 
-// ── A version the app cannot drive ─────────────────────────────────────────
-// The renderer refuses a build whose help lacks a flag it passes, and the supervisor
-// keeps the screen for when it is updated
+// ── Images, and an engine that does not run ────────────────────────────────
 
 const SCREEN = env.screen('DP-1')
-const BACKEND_FILE = path.join(env.bin.binDir, 'lovely')
-// The fake backend as the test machine writes it, with the real help
-const CURRENT = fs.readFileSync(BACKEND_FILE, 'utf8')
-const FLAGS = WALLPAPER_ENGINE_BACKEND.requires?.flags ?? []
-
-const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-
-/** The fake backend of an older build, whose help leaves out `missing`. */
-const olderBuild = (missing: readonly string[]) =>
-  CURRENT.replace(
-    BACKEND_HELP.engine,
-    missing.reduce(
-      (help, flag) =>
-        help.replaceAll(
-          new RegExp(`(?<=^|[\\s,\\[(|])${escape(flag)}(?=[\\s,=<\\[\\])|]|$)`, 'gm'),
-          '',
-        ),
-      BACKEND_HELP.engine,
-    ),
+const PICTURE = path.join(env.home, 'a b+(1).gif')
+const IMAGE: ScreenItem = { kind: 'image', wallpaperId: `local:${PICTURE}` }
+const addPicture = async () => {
+  fs.writeFileSync(PICTURE, 'not really a picture')
+  await app.sql(
+    `INSERT OR IGNORE INTO wallpapers (id, provider, provider_item_id, kind, title, path, on_disk)
+     VALUES (?, 'local', ?, 'image', 'Sea', ?, 1)`,
+    [IMAGE.wallpaperId, PICTURE, PICTURE],
   )
-// A new file, as a package manager writes it, so the app reads its help again
-const writeBackend = (text: string) => {
-  fs.rmSync(BACKEND_FILE, { force: true })
-  fs.writeFileSync(BACKEND_FILE, text, { mode: 0o755 })
 }
 
-// The route the Apply button calls, which answers the dialog that offers an install
-const setWallpaper = (payload: { backgroundId: string; screen?: string }) =>
-  inProcessCaller(WallpaperRpcs, WallpaperHandlers, app.runtime)('wallpaper.setWallpaper', payload)
+it.each([SCREEN, 'default'])(
+  'shows an image on %s with the engine, and never checks its compatibility',
+  async (screen) => {
+    await addPicture()
+    const started = await startResult(
+      app.service(RendererService).start({ screens: [screen], item: IMAGE, onExit: () => {} }),
+    )
+    expect(started.ok).toBe(true)
+    const [{ args }] = await waitFor(env.liveBackends, (live) => live.length === 1)
+    expect(args[args.indexOf('--bg') + 1]).toBe(PICTURE)
+    expect(args.includes('--screen-root')).toBe(screen === SCREEN)
+    if (started.ok) for (const session of started.sessions) await app.run(session.stop)
+    const map = await app.run(app.service(CompatibilityService).getCompatibilityMap)
+    expect(map[IMAGE.wallpaperId]).toBeUndefined()
+  },
+)
 
-const savedScreens = () =>
-  app.sql<{ screen: string; wallpaper_id: string }>(
-    'SELECT screen, wallpaper_id FROM screen_state ORDER BY screen',
-  )
-const backendsOn = (screen: string) =>
-  env.liveBackends().filter(({ args }) => args[args.indexOf('--screen-root') + 1] === screen)
+it('clears the swaybg an earlier version left showing an image, and no other', async () => {
+  await addPicture()
+  const swaybg = (screen: string, file: string) =>
+    env.spawn(`swaybg --output ${screen} --image ${file} --mode fill`)
+  const ours = swaybg(SCREEN, PICTURE)
+  const others = [
+    // The desktop's own background, a screen of a longer name, and one image on every screen
+    swaybg(SCREEN, path.join(env.home, 'own-background.png')),
+    swaybg(`${SCREEN}0`, PICTURE),
+    env.spawn(`swaybg --image ${PICTURE} --mode fill`),
+  ]
+  await app.run(app.service(RendererService).clear({ screens: [SCREEN], item: IMAGE }))
+  expect(processAlive(ours)).toBe(false)
+  expect(others.map(processAlive)).toEqual([true, true, true])
+})
 
-describe('a version of Lovely the app cannot drive (JAG-269)', () => {
-  it(
-    'is refused at start with the flags it lacks, and the screen comes back once it is updated',
-    async () => {
-      const supervisorService = app.service(SupervisorService)
-      const show = () =>
-        app.run(
-          supervisorService.dispatch({
-            kind: 'show',
-            placements: [
-              { screens: [SCREEN], item: { kind: 'wallpaper-engine', wallpaperId: KEY } },
-            ],
-          }),
-        )
-
-      await fc.assert(
-        fc.asyncProperty(fc.subarray([...FLAGS]), async (missing) => {
-          await app.run(supervisorService.dispatch({ kind: 'stop' }))
-          writeBackend(CURRENT)
-          expect(await show()).toEqual({ shown: [SCREEN], failed: [], pauseFailed: [] })
-          const before = await waitFor(
-            () => backendsOn(SCREEN),
-            (live) => live.length === 1,
-          )
-
-          writeBackend(olderBuild(missing))
-          const restarted = await app.run(supervisorService.dispatch({ kind: 'restart' }))
-
-          if (missing.length === 0) {
-            expect(restarted).toEqual({ shown: [SCREEN], failed: [], pauseFailed: [] })
-          } else {
-            const message = `This version of Lovely cannot be used: \`lovely\` has no ${missing.join(', ')}. Lovely ${WALLPAPER_ENGINE_BACKEND.requires?.since} or later from jagrat7/lovely is needed.`
-            expect(restarted).toEqual({
-              shown: [],
-              failed: [{ screens: [SCREEN], reason: 'unusable-backend', message }],
-              pauseFailed: [],
-            })
-            // Apply says why, and is not taken for a missing backend, so no install dialog opens
-            expect(await setWallpaper({ backgroundId: FOLDER, screen: SCREEN })).toEqual({
-              success: false,
-              error: message,
-            })
-            // The old build never runs a wallpaper, and the screen stays saved for later
-            expect(backendsOn(SCREEN).filter(({ pid }) => pid !== before[0].pid)).toEqual([])
-            expect(await savedScreens()).toEqual([{ screen: SCREEN, wallpaper_id: KEY }])
-
-            writeBackend(CURRENT)
-            expect(await app.run(supervisorService.dispatch({ kind: 'restart' }))).toEqual({
-              shown: [SCREEN],
-              failed: [],
-              pauseFailed: [],
-            })
-          }
-          const after = await waitFor(
-            () => backendsOn(SCREEN),
-            (live) => live.length === 1,
-          )
-          expect(after[0].args.slice(0, 4)).toEqual(['--screen-root', SCREEN, '--bg', FOLDER])
-        }),
-        params(10),
-      )
-      await app.run(supervisorService.dispatch({ kind: 'stop' }))
-    },
-    timeout(30_000),
-  )
-
-  it('is told apart from a missing one, which keeps the install dialog message', async () => {
-    const supervisorService = app.service(SupervisorService)
-    await app.run(supervisorService.dispatch({ kind: 'stop' }))
-    fs.rmSync(BACKEND_FILE)
-    // A relaunch, so the app looks PATH up again
+it('keeps the saved screen when the engine cannot be started, and marks no wallpaper broken', async () => {
+  const supervisor = app.service(SupervisorService)
+  const show = supervisor.dispatch({
+    kind: 'show',
+    placements: [{ screens: [SCREEN], item: { kind: 'wallpaper-engine', wallpaperId: KEY } }],
+  })
+  await app.run(show)
+  const engine = path.join(env.bin.binDir, 'lovely')
+  fs.renameSync(engine, `${engine}.away`)
+  try {
+    for (const { pid } of env.liveBackends()) process.kill(pid, 'SIGKILL')
+    await waitFor(env.liveBackends, (live) => live.length === 0)
     await app.quit()
     app = await bootApp(env)
-    try {
-      const supervisor = app.service(SupervisorService)
-      expect(
-        await app.run(
-          supervisor.dispatch({
-            kind: 'show',
-            placements: [
-              { screens: [SCREEN], item: { kind: 'wallpaper-engine', wallpaperId: KEY } },
-            ],
-          }),
-        ),
-      ).toEqual({
-        shown: [],
-        failed: [
-          {
-            screens: [SCREEN],
-            reason: 'missing-backend',
-            message: BACKEND_NOT_INSTALLED_ERROR_MESSAGE,
-          },
-        ],
-        pauseFailed: [],
-      })
-      // Apply flags it, so the renderer opens the install dialog
-      expect(await setWallpaper({ backgroundId: FOLDER, screen: SCREEN })).toEqual({
-        success: false,
-        error: BACKEND_NOT_INSTALLED_ERROR_MESSAGE,
-        missingBackend: true,
-      })
-      expect(env.liveBackends()).toEqual([])
-    } finally {
-      writeBackend(CURRENT)
-    }
-  })
+    await app.sql(
+      `INSERT OR REPLACE INTO screen_state (screen, wallpaper_id, options, paused, updated_at)
+       VALUES (?, ?, '{}', 0, 0)`,
+      [SCREEN, KEY],
+    )
+    const restored = await app.run(app.service(SupervisorService).dispatch({ kind: 'restart' }))
+    expect(restored).toMatchObject({
+      shown: [],
+      failed: [{ reason: 'engine-unavailable', message: 'Lovely could not start' }],
+    })
+    expect(await app.sql('SELECT screen, wallpaper_id FROM screen_state')).toEqual([
+      { screen: SCREEN, wallpaper_id: KEY },
+    ])
+    expect(await app.run(app.service(RendererService).probe(FOLDER))).toBeUndefined()
+  } finally {
+    fs.renameSync(`${engine}.away`, engine)
+  }
 })

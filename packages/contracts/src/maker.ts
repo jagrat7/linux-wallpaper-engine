@@ -1000,26 +1000,6 @@ export interface MakerInstall {
 export interface MakerSnapshot {
   /** Where Wallpaper Engine is installed. Null without it, when nothing can be made. */
   install: MakerInstall | null
-  /** Whether Lovely is installed, so previews can render. */
-  canRender: boolean
-  /**
-   * Whether the installed Lovely can render off screen and stream its frames
-   * (`--headless --frame-stream`), so the preview plays live from `makerPreviewUrl`.
-   */
-  canStream: boolean
-  /** Whether a playing preview can take edits (`--properties-file`), instead of starting again. */
-  canEditLive: boolean
-  /**
-   * Whether it draws every kind of 3D model, plays their animations, and fades animations in and
-   * out (`--check-model`).
-   */
-  canAnimateModels: boolean
-  /** The renderer eases loop seams using native wraploop keys. */
-  canWrapLoop: boolean
-  /** Whether saved brightness, text color and particle position keys play on this renderer. */
-  canAnimateLayers: boolean
-  /** Whether the renderer calls `animationEvent` in a layer's scripts. */
-  canRunEvents: boolean
   projects: MakerProject[]
 }
 

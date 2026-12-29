@@ -7,12 +7,12 @@ import { bootApp, type TestApp } from '#test/helpers/app'
 import { params, timeout } from '#test/helpers/arbitraries'
 import { liveDaemons, processAlive, waitFor } from '#test/helpers/fake-commands'
 import { createTestEnv } from '#test/helpers/test-env'
-import { ProviderService } from '../../providers/provider'
-import { SettingsService } from '../../settings'
-import { SupervisorService } from '../../supervisor/supervisor'
-import { daemonSocket } from './wallpaper-engine.utils'
+import { ProviderService } from '../providers/provider'
+import { SettingsService } from '../settings'
+import { SupervisorService } from '../supervisor/supervisor'
+import { appNamespace, daemonSocket } from './engine.utils'
 
-// Wallpaper Engine wallpapers on a Wayland session: one daemon draws every screen,
+// Wallpapers on a Wayland session: one daemon draws every screen,
 // told over its socket. The daemon is the fake one, which keeps what each screen shows.
 
 const GOOD = ['302000001', '302000002', '302000003']
@@ -210,6 +210,59 @@ it('stops the daemon a crashed run of an earlier release left, under its former 
   await show([SCREENS[0]], GOOD[0])
   expect(processAlive(old)).toBe(false)
   expect(shown()).toEqual({ [SCREENS[0]]: folderOf(GOOD[0]) })
+})
+
+it('draws images with the same daemon, over a wallpaper and beside one', async () => {
+  const picture = path.join(env.home, 'moving.gif')
+  fs.writeFileSync(picture, 'not really a picture')
+  await app.sql(
+    `INSERT INTO wallpapers (id, provider, provider_item_id, kind, title, path, on_disk)
+     VALUES (?, 'local', ?, 'image', 'Moving', ?, 1)`,
+    [`local:${picture}`, picture, picture],
+  )
+  const [one, two] = SCREENS
+  await show([one, two], GOOD[0])
+  const { pid } = daemon()
+  await app.run(
+    app.service(SupervisorService).dispatch({
+      kind: 'show',
+      placements: [{ screens: [one], item: { kind: 'image', wallpaperId: `local:${picture}` } }],
+    }),
+  )
+  expect(daemon().pid).toBe(pid)
+  expect(shown()).toEqual({ [one]: picture, [two]: folderOf(GOOD[0]) })
+  await dispatch('pause', [one])
+  expect(daemon().screens[one]).toMatchObject({ paused: true, scaling: 'fill' })
+})
+
+it('stops the awww daemon an earlier version left, and not the user’s own', async () => {
+  const ours = env.spawn(`awww-daemon --namespace ${appNamespace()} --no-cache`)
+  const users = env.spawn('awww-daemon --no-cache')
+  await show([SCREENS[0]], GOOD[0])
+  expect(processAlive(ours)).toBe(false)
+  expect(processAlive(users)).toBe(true)
+})
+
+it('says what the engine said when it cannot start, and keeps the screens for later', async () => {
+  const [one] = SCREENS
+  const engine = path.join(env.bin.binDir, 'lovely')
+  const works = fs.readFileSync(engine, 'utf8')
+  fs.writeFileSync(engine, '#!/usr/bin/env bash\necho "GLIBC_2.39 not found" >&2\nexit 1\n')
+  try {
+    const { failed } = await show([one], GOOD[0])
+    expect(failed).toEqual([
+      {
+        screens: [one],
+        reason: 'engine-unavailable',
+        message: 'Lovely could not start: GLIBC_2.39 not found',
+      },
+    ])
+    fs.rmSync(engine)
+    expect((await show([one], GOOD[0])).failed[0]).toMatchObject({ reason: 'engine-unavailable' })
+  } finally {
+    fs.writeFileSync(engine, works, { mode: 0o755 })
+  }
+  expect((await show([one], GOOD[0])).shown).toEqual([one])
 })
 
 it('still brings the others back when a wallpaper crashes the daemon as it is put back', async () => {

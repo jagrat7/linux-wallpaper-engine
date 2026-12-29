@@ -10,19 +10,15 @@ import { PANEL_FIELD } from './number-field'
 export function TimelineEvents({
   events,
   frame,
-  canRun,
   seek,
   onChange,
 }: {
   events: readonly MakerAnimationEvent[]
   frame: number
-  /** The renderer calls `animationEvent`. */
-  canRun: boolean
   seek: (frame: number) => void
   onChange: (events: MakerAnimationEvent[]) => void
 }) {
   const [name, setName] = useState('')
-  if (!canRun && !events.length) return null
   const add = () => {
     if (!name.trim()) return
     onChange([...events, { name: name.trim(), frame }])
@@ -58,9 +54,7 @@ export function TimelineEvents({
       />
       <IconButton icon={BellPlus} aria-label="Add event" disabled={!name.trim()} onClick={add} />
       <span className="text-muted-foreground">
-        {canRun
-          ? 'Runs animationEvent in scripts on this layer, in the applied wallpaper.'
-          : 'Update the renderer to run events on the desktop.'}
+        Runs animationEvent in scripts on this layer, in the applied wallpaper.
       </span>
     </div>
   )

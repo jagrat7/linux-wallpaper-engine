@@ -546,7 +546,7 @@ export function MakerEditor({
                   id={project.id}
                   document={document}
                   selected={typeof part === 'number' ? part : selected?.id}
-                  canTest={snapshot.canStream && snapshot.canRunEvents && isElectronRenderer()}
+                  canTest={isElectronRenderer()}
                   change={change}
                 />
                 <IconButton
@@ -673,10 +673,7 @@ export function MakerEditor({
                     layer={selected}
                     change={change}
                     seek={editor.seek}
-                    canWrapLoop={snapshot.canWrapLoop}
-                    canAnimateLayers={snapshot.canAnimateLayers}
-                    canRunEvents={snapshot.canRunEvents}
-                    live={isElectronRenderer() && snapshot.canEditLive && snapshot.canStream}
+                    live={isElectronRenderer()}
                   />
                 }
               >
@@ -686,7 +683,6 @@ export function MakerEditor({
                   project={project}
                   width={document.width}
                   height={document.height}
-                  canRender={snapshot.canRender}
                   version={editor.version}
                   pending={editor.behind}
                   onDropImage={(file) => {
@@ -772,7 +768,7 @@ export function MakerEditor({
             {assets && (
               <AssetBrowser
                 project={project}
-                live={snapshot.canStream && isElectronRenderer()}
+                live={isElectronRenderer()}
                 onAdd={addLayer}
                 onClose={() => setAssets(false)}
               />

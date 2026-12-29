@@ -1,10 +1,6 @@
 import { Effect, Predicate } from 'effect'
 import type { ActivePlaylist } from '@wallpaperx/contracts/playlist'
-import {
-  BACKEND_NOT_INSTALLED_ERROR_MESSAGE,
-  type ApplyResult,
-  type MutationResult,
-} from '@wallpaperx/contracts/wallpaper'
+import { type ApplyResult, type MutationResult } from '@wallpaperx/contracts/wallpaper'
 import { PlaylistRpcs } from '../../../shared/rpc/playlist'
 import { PlaylistService } from '../../services/playlists/playlist'
 import { ProviderService } from '../../services/providers/provider'
@@ -36,8 +32,7 @@ const FAILURES: Record<RotationFailure['reason'], string> = {
   'no-playlist': 'Playlist not found',
   'empty-playlist': 'Playlist has no wallpapers',
   'nothing-playable': 'None of the playlist’s wallpapers are installed',
-  'missing-backend': BACKEND_NOT_INSTALLED_ERROR_MESSAGE,
-  'unusable-backend': 'The installed renderer is too old to play this playlist',
+  'engine-unavailable': 'Lovely, which draws the wallpapers, does not run here',
   failed: 'The playlist could not be started',
 }
 
@@ -45,14 +40,7 @@ const FAILURES: Record<RotationFailure['reason'], string> = {
 const rotationOutcome = ({ changed, failed: [failure] }: RotationAnswer): ApplyResult =>
   changed.length > 0 || !failure
     ? { success: true, screens: changed }
-    : {
-        success: false,
-        error: failure.message ?? FAILURES[failure.reason],
-        ...(failure.reason === 'missing-backend' && {
-          missingBackend: true,
-          wallpaperKind: failure.kind,
-        }),
-      }
+    : { success: false, error: failure.message ?? FAILURES[failure.reason] }
 
 export const PlaylistHandlers = PlaylistRpcs.toLayer(
   Effect.gen(function* () {

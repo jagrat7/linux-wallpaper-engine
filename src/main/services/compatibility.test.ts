@@ -13,7 +13,7 @@ import { bootApp, type TestApp } from '#test/helpers/app'
 import { params, timeout } from '#test/helpers/arbitraries'
 import { createTestEnv } from '#test/helpers/test-env'
 import { CompatibilityService } from './compatibility'
-import { RendererService } from './renderers/renderer'
+import { RendererService } from './renderer/renderer'
 
 // The compatibility service on real SQLite: the user's marks and scans in any
 // order. A scan probes each wallpaper with the Wallpaper Engine renderer's own

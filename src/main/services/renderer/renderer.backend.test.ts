@@ -4,10 +4,10 @@ import { Effect, Result } from 'effect'
 import { afterAll, beforeAll, describe, expect, it } from 'vite-plus/test'
 import { bootApp, type TestApp } from '#test/helpers/app'
 import { createTestEnv, type TestEnv } from '#test/helpers/test-env'
-import { SettingsService } from '../../settings'
-import { RendererService } from '../renderer'
+import { SettingsService } from '../settings'
+import { RendererService } from './renderer'
 
-// The Wallpaper Engine renderer with the real Lovely, on a virtual
+// The renderer with the real Lovely, on a virtual
 // display with software OpenGL. The release workflow runs these through
 // `bun run test:backend` (.github/workflows/backend-test.yml); without
 // LWE_REAL_BACKEND, the path of the real program, they are skipped.
@@ -45,7 +45,6 @@ describe.skipIf(REAL === undefined)('the real Lovely', () => {
   })
 
   const start = async (screens: string[], windowed?: { width: number; height: number }) => {
-    const wallpaperEngineRenderer = app.service(RendererService).renderers['lovely']
     await app.run(
       app.service(SettingsService).saveSettings({
         silent: true,
@@ -54,7 +53,7 @@ describe.skipIf(REAL === undefined)('the real Lovely', () => {
     )
     return app.run(
       Effect.result(
-        wallpaperEngineRenderer.start({
+        app.service(RendererService).start({
           screens,
           item: { kind: 'wallpaper-engine', wallpaperId: `steam:${PLAYS}` },
           onExit: () => {},
@@ -68,15 +67,14 @@ describe.skipIf(REAL === undefined)('the real Lovely', () => {
     expect(started).toMatchObject({ _tag: 'Success' })
     if (Result.isFailure(started)) return
     const [session] = started.success
-    const cannot = Effect.succeed(false)
 
     // Still playing a moment later: it loaded the wallpaper and opened its window
     await settle(2000)
     expect(env.liveBackends()).toMatchObject([{ stopped: false }])
 
-    expect(await app.run(session.pause ?? cannot)).toBe(true)
+    expect(await app.run(session.pause)).toBe(true)
     expect(env.liveBackends()).toMatchObject([{ stopped: true }])
-    expect(await app.run(session.resume ?? cannot)).toBe(true)
+    expect(await app.run(session.resume)).toBe(true)
     expect(env.liveBackends()).toMatchObject([{ stopped: false }])
 
     await app.run(session.stop)
@@ -96,7 +94,6 @@ describe.skipIf(REAL === undefined)('the real Lovely', () => {
   )
 
   it('probes a wallpaper that plays as running, and one it cannot load as dead', async () => {
-    // The renderer service's probe is the Wallpaper Engine renderer's
     const renderer = app.service(RendererService)
     const [plays, broken] = await Promise.all([
       app.run(renderer.probe(folder(PLAYS))),

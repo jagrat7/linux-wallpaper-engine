@@ -38,7 +38,7 @@ interface Channel {
   bound: boolean
 }
 
-export function channels(layer: MakerLayer | null, canAnimateLayers = false) {
+export function channels(layer: MakerLayer | null) {
   const result: Channel[] = []
   if (!layer || !isMakerLayerTurnable(layer)) return result
   function add(
@@ -77,13 +77,12 @@ export function channels(layer: MakerLayer | null, canAnimateLayers = false) {
   }
   const unit = { min: 0, max: 1, step: 0.01 }
   if (layer.follow) add(layer, 'pathprogress', 'Path progress', layer.follow.progress, unit)
-  else if (layer.kind !== 'particle' || canAnimateLayers)
-    add(layer, 'origin', 'Position', layer.origin, { step: 1 })
+  else add(layer, 'origin', 'Position', layer.origin, { step: 1 })
   if (layer.kind === 'text') {
     add(layer, 'pointsize', 'Size', layer.pointSize, { min: 1, step: 1 })
-    if (canAnimateLayers) add(layer, 'color', 'Color', layer.color, unit)
+    add(layer, 'color', 'Color', layer.color, unit)
   }
-  if (canAnimateLayers && (layer.kind === 'text' || layer.kind === 'solid')) {
+  if (layer.kind === 'text' || layer.kind === 'solid') {
     add(layer, 'scale', 'Scale', layer.scale ?? [1, 1], { min: 0.01, step: 0.01 })
     if (!layer.follow?.align)
       add(layer, 'angles', 'Rotation (°)', layer.rotation ?? 0, { step: 1 }, 2)
@@ -108,8 +107,7 @@ export function channels(layer: MakerLayer | null, canAnimateLayers = false) {
     if (!layer.follow?.align)
       add(layer, 'angles', 'Rotation (°)', layer.rotation ?? 0, { step: 1 }, 2)
     add(layer, 'alpha', 'Opacity', layer.alpha ?? 1, unit)
-    if (canAnimateLayers)
-      add(layer, 'brightness', 'Brightness', layer.brightness ?? 1, { min: 0, step: 0.01 })
+    add(layer, 'brightness', 'Brightness', layer.brightness ?? 1, { min: 0, step: 0.01 })
   }
   if (layer.kind !== 'text') {
     add(layer, 'color', 'Tint', layer.color ?? '1 1 1', unit)
@@ -233,7 +231,7 @@ export function configureAnimation(
   const { property } = channel
   // The renderer only limits what is offered, so every axis takes part here
   const layer = document.layers.find((candidate) => candidate.id === layerId) ?? null
-  const axes = channels(layer, true).filter((axis) => axis.effect === channel.effect)
+  const axes = channels(layer).filter((axis) => axis.effect === channel.effect)
   const parent = settings.parent
   const linking = parent && parent !== channel.owner.animations?.[property]?.parent
   if (linking) {

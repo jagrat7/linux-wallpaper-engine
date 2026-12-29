@@ -68,13 +68,12 @@ function parseFbx(data: Buffer): Object3D & { animations: AnimationClip[] } {
 
 /**
  * Reads a model file. `readSibling` gives the text of a file beside it, such as an OBJ's
- * materials. `animated` keeps bones and animations; without, it is the model as it rests.
+ * materials.
  */
 export async function readModelScene(
   file: string,
   data: Buffer,
   readSibling: (name: string) => Promise<string | null>,
-  animated: boolean,
 ): Promise<ModelScene> {
   let root: Object3D
   try {
@@ -91,14 +90,14 @@ export async function readModelScene(
     throw new Error('That model file can’t be read')
   }
   root.updateMatrixWorld(true)
-  return convert(root, animated)
+  return convert(root)
 }
 
 const isMesh = (node: Object3D): node is Mesh => 'isMesh' in node
 const isSkinned = (node: Object3D): node is SkinnedMesh => 'isSkinnedMesh' in node
 
-async function convert(root: Object3D, animated: boolean): Promise<ModelScene> {
-  const clips = animated ? root.animations.filter(({ duration }) => duration > 0) : []
+async function convert(root: Object3D): Promise<ModelScene> {
+  const clips = root.animations.filter(({ duration }) => duration > 0)
   const { nodes, rest } =
     clips.length > 0
       ? skeletonOf(root, clips)

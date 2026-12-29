@@ -3,17 +3,18 @@ import * as fs from 'node:fs/promises'
 import { createConnection, type Socket } from 'node:net'
 import { createInterface } from 'node:readline'
 import { PassThrough } from 'node:stream'
-import type { WallpaperKey } from '@wallpaperx/contracts/provider'
-import { StartFailed, type RenderSession } from '@wallpaperx/contracts/renderer'
-import { Clock, Data, Deferred, Effect, Exit, Semaphore } from 'effect'
+import { ENGINE } from '@wallpaperx/contracts/engine'
+import { EngineUnavailable, StartFailed, type RenderSession } from '@wallpaperx/contracts/renderer'
+import { KIND_CAPABILITIES, type ScreenItem } from '@wallpaperx/contracts/wallpaper'
+import { Clock, Deferred, Effect, Exit, Semaphore } from 'effect'
 import {
   BackendProcesses,
   REPLACE_GRACE_MS,
   killMatching,
   pipeOutput,
   quitting,
-} from '../renderer.utils'
-import type { OnExit, RendererDeps } from '../renderer.types'
+} from './renderer.utils'
+import type { OnExit, RendererDeps } from './renderer.types'
 import type {
   DaemonLine,
   DaemonReply,
@@ -21,9 +22,8 @@ import type {
   DaemonSettings,
   RunningDaemon,
   ShowArgs,
-} from './wallpaper-engine.types'
+} from './engine.types'
 import {
-  BACKEND,
   DAEMON_COMMAND_TIMEOUT_MS,
   DAEMON_COVERED_TIMEOUT_MS,
   DAEMON_CRASH_WINDOW_MS,
@@ -35,13 +35,9 @@ import {
   daemonSavedState,
   daemonSocket,
   daemonStateHome,
+  formerAwwwPattern,
   liveChanges,
-} from './wallpaper-engine.utils'
-
-/** The daemon could not start or does not answer, so wallpapers need a backend of their own. */
-export class DaemonUnavailable extends Data.TaggedError('DaemonUnavailable')<{
-  readonly message: string
-}> {}
+} from './engine.utils'
 
 /** What the compatibility check listens to while one wallpaper loads in the shared daemon. */
 class LoadOutput extends EventEmitter {
@@ -58,7 +54,7 @@ class LoadOutput extends EventEmitter {
  * See docs/adr/0018-one-engine-for-every-screen.md.
  */
 export class EngineDaemon {
-  private processes = new BackendProcesses(BACKEND)
+  private processes = new BackendProcesses()
   private running: RunningDaemon | null = null
   private screens = new Map<string, DaemonScreen>()
   // One permit: starting, stopping and showing happen one at a time
@@ -75,19 +71,19 @@ export class EngineDaemon {
   /**
    * Show a wallpaper on `screens`, starting the daemon first if needed. A screen
    * that shows it already, loaded the same way, only gets what changed. Fails
-   * with `DaemonUnavailable` when the daemon cannot start.
+   * with `EngineUnavailable` when the daemon cannot start.
    */
   readonly show = Effect.fnUntraced(function* (
     this: EngineDaemon,
     request: {
       screens: string[]
-      wallpaperId: WallpaperKey
+      item: ScreenItem
       args: ShowArgs
       settings: DaemonSettings
       onExit: OnExit
     },
-  ): Effect.fn.Return<RenderSession[], StartFailed | DaemonUnavailable> {
-    const { screens, wallpaperId, args, settings, onExit } = request
+  ): Effect.fn.Return<RenderSession[], StartFailed | EngineUnavailable> {
+    const { screens, item, args, settings, onExit } = request
     return yield* this.lock.withPermit(
       Effect.gen({ self: this }, function* () {
         yield* this.ensure(settings)
@@ -104,7 +100,7 @@ export class EngineDaemon {
           }
         }
         if (reload.length > 0) {
-          yield* this.load(reload, wallpaperId, args).pipe(
+          yield* this.load(reload, item, args).pipe(
             // Nothing else to draw, so the daemon goes too
             Effect.tapError(() => (this.screens.size === 0 ? this.stop : Effect.void)),
           )
@@ -115,7 +111,7 @@ export class EngineDaemon {
         const paused = screens.filter((screen) => this.screens.get(screen)?.paused)
         if (paused.length > 0) yield* this.command('resume', { screens: paused })
         for (const screen of screens) {
-          this.screens.set(screen, { wallpaperId, args, paused: false, onExit })
+          this.screens.set(screen, { item, args, paused: false, onExit })
         }
         return screens.map((screen) => this.session(screen, onExit))
       }),
@@ -140,14 +136,19 @@ export class EngineDaemon {
   private readonly load = Effect.fnUntraced(function* (
     this: EngineDaemon,
     screens: readonly string[],
-    wallpaperId: WallpaperKey,
+    item: ScreenItem,
     args: ShowArgs,
   ) {
     const type = this.running?.settings.transition ?? 'none'
     const sent = { ...args, screens, transition: { type, duration_ms: DAEMON_TRANSITION_MS } }
-    this.addLine = this.deps.debugLog.open(screens[0], `${BACKEND} show ${JSON.stringify(sent)}`)
+    this.addLine = this.deps.debugLog.open(
+      screens[0],
+      `${ENGINE.command} show ${JSON.stringify(sent)}`,
+    )
     const output = new LoadOutput()
-    this.deps.compatibility.monitorProcess(output, wallpaperId)
+    if (KIND_CAPABILITIES[item.kind].compatibility) {
+      this.deps.compatibility.monitorProcess(output, item.wallpaperId)
+    }
     this.loading = output
     const reply = yield* this.command('show', sent).pipe(
       Effect.ensuring(
@@ -236,15 +237,16 @@ export class EngineDaemon {
     running.settings = settings
   })
 
-  private readonly killLeftover = Effect.suspend(() => killMatching([daemonPattern()])).pipe(
-    Effect.flatMap((killed) => (killed ? Effect.sleep(REPLACE_GRACE_MS) : Effect.void)),
-  )
+  // The awww daemon of an earlier version covers screens too
+  private readonly killLeftover = Effect.suspend(() =>
+    killMatching([daemonPattern(), formerAwwwPattern()]),
+  ).pipe(Effect.flatMap((killed) => (killed ? Effect.sleep(REPLACE_GRACE_MS) : Effect.void)))
 
   /** Start the daemon with nothing on any screen, and connect to it. */
   private readonly launch = Effect.fnUntraced(function* (
     this: EngineDaemon,
     settings: DaemonSettings,
-  ): Effect.fn.Return<void, DaemonUnavailable | StartFailed> {
+  ): Effect.fn.Return<void, EngineUnavailable | StartFailed> {
     yield* this.killLeftover
     yield* Effect.promise(() =>
       Promise.all([
@@ -255,6 +257,8 @@ export class EngineDaemon {
     if (this.closed) return yield* quitting()
 
     let ended = false
+    // What it said last, which is why when it could not start
+    let said: string | undefined
     const proc = this.processes.spawn(daemonArgs(settings), {
       stdio: ['ignore', 'pipe', 'pipe'],
       env: { ...process.env, XDG_STATE_HOME: daemonStateHome() },
@@ -262,6 +266,12 @@ export class EngineDaemon {
         ended = true
         if (this.running?.proc === proc) this.lose(this.running)
       },
+    })
+    proc.on('error', (error) => {
+      said = error.message
+    })
+    proc.stderr?.on('data', (chunk: Buffer) => {
+      if (!this.running) said = chunk.toString().trim().split('\n').at(-1) || said
     })
     pipeOutput(proc, (line) => this.addLine?.(line))
     proc.stderr?.on('data', (chunk: Buffer) => this.loading?.stderr.write(chunk))
@@ -278,8 +288,10 @@ export class EngineDaemon {
     }
     this.processes.kill(proc)
     if (this.closed) return yield* quitting()
-    return yield* new DaemonUnavailable({
-      message: ended ? `${BACKEND} exited as it started` : `${BACKEND} did not answer in time`,
+    return yield* new EngineUnavailable({
+      message: ended
+        ? `${ENGINE.label} could not start${said ? `: ${said}` : ''}`
+        : `${ENGINE.label} did not answer in time`,
     })
   })
 
@@ -326,7 +338,7 @@ export class EngineDaemon {
     for (const waiting of running.pending.values()) {
       Deferred.doneUnsafe(
         waiting,
-        Exit.succeed<DaemonReply>({ ok: false, error: `${BACKEND} crashed` }),
+        Exit.succeed<DaemonReply>({ ok: false, error: `${ENGINE.command} crashed` }),
       )
     }
     if (this.closed || this.screens.size === 0) return
@@ -337,7 +349,7 @@ export class EngineDaemon {
       const again = !crashedLoading && now - this.lastCrash < DAEMON_CRASH_WINDOW_MS
       if (!crashedLoading) this.lastCrash = now
       yield* Effect.logWarning(
-        `[renderer] ${BACKEND} crashed${again ? ' again, so it stays off' : ', starting it again'}`,
+        `[renderer] ${ENGINE.command} crashed${again ? ' again, so it stays off' : ', starting it again'}`,
       )
       if (again) return this.forget([...this.screens.keys()])
       if (!this.running) yield* this.launch(running.settings)
@@ -358,7 +370,7 @@ export class EngineDaemon {
       if (!shown) continue
       // One of them crashed it, so the next recovery shows the rest
       if (!this.running) return
-      yield* this.load(screens, shown.wallpaperId, shown.args).pipe(
+      yield* this.load(screens, shown.item, shown.args).pipe(
         Effect.catch(() => Effect.sync(() => this.forget(screens))),
       )
       const paused = screens.filter((screen) => this.screens.get(screen)?.paused)
@@ -379,7 +391,8 @@ export class EngineDaemon {
   private command(cmd: string, args: Record<string, unknown>): Effect.Effect<DaemonReply> {
     return Effect.suspend(() => {
       const running = this.running
-      if (!running) return Effect.succeed<DaemonReply>({ ok: false, error: `${BACKEND} stopped` })
+      if (!running)
+        return Effect.succeed<DaemonReply>({ ok: false, error: `${ENGINE.command} stopped` })
       const id = this.nextId++
       const answer = Deferred.makeUnsafe<DaemonReply>()
       running.pending.set(id, answer)
@@ -388,7 +401,7 @@ export class EngineDaemon {
         Effect.timeoutOrElse({
           duration: DAEMON_COMMAND_TIMEOUT_MS,
           orElse: () =>
-            Effect.succeed<DaemonReply>({ ok: false, error: `${BACKEND} did not answer` }),
+            Effect.succeed<DaemonReply>({ ok: false, error: `${ENGINE.command} did not answer` }),
         }),
         Effect.ensuring(Effect.sync(() => running.pending.delete(id))),
       )

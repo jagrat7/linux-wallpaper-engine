@@ -310,8 +310,6 @@ export const writeAction = async (
   action: Exclude<MakerAction, { kind: 'preview' }>,
   root: string,
   assetsDir: string,
-  /** Whether Lovely does; see `MakerSnapshot`. */
-  canAnimateModels: boolean,
 ): Promise<MakerResult> => {
   if (action.kind === 'create') return createProject(action, root, assetsDir)
 
@@ -371,7 +369,7 @@ export const writeAction = async (
       volume: 1,
     }))
   } else if (action.kind === 'addModel') {
-    const added = await addModel(dir, action, assetsDir, canAnimateModels)
+    const added = await addModel(dir, action, assetsDir)
     if ('models' in added) return { success: true, models: added.models }
     await addLayer(added.layer)
     return { success: true, project: await readProject(action.id, dir), note: added.note }

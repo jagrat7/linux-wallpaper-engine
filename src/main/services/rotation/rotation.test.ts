@@ -13,7 +13,7 @@ import type { WallpaperKey } from '@wallpaperx/contracts/provider'
 import { WINDOW_SCREEN } from '@wallpaperx/contracts/wallpaper'
 import { bootApp } from '#test/helpers/app'
 import { params, timeout } from '#test/helpers/arbitraries'
-import { processAlive, waitFor, writeFakeSwaybg } from '#test/helpers/fake-commands'
+import { processAlive, waitFor } from '#test/helpers/fake-commands'
 import { pacedClock } from '#test/helpers/paced-clock'
 import { createTestEnv } from '#test/helpers/test-env'
 import { SettingsService } from '../settings'
@@ -92,9 +92,7 @@ const quit = async () => {
 
 /** Leaves what a SIGKILL of the app would: the saved rows, and its backends still running. Answers their pids. */
 const crash = async () => {
-  const lines = backends().map(({ args }) =>
-    [args.includes('--image') ? 'swaybg' : 'lovely', ...args].join(' '),
-  )
+  const lines = backends().map(({ args }) => ['lovely', ...args].join(' '))
   await quit()
   return lines.map((line) => env.spawn(line))
 }
@@ -121,11 +119,8 @@ const backends = () =>
   env
     .liveBackends()
     .map(({ args, stopped, pid }) => {
-      const flag = args.includes('--image') ? '--image' : '--bg'
-      const screens = args.flatMap((arg, index) =>
-        ['--screen-root', '--output'].includes(args[index - 1]) ? arg : [],
-      )
-      return { screens, shows: args[args.indexOf(flag) + 1], paused: stopped, pid, args }
+      const screens = args.flatMap((arg, index) => (args[index - 1] === '--screen-root' ? arg : []))
+      return { screens, shows: args[args.indexOf('--bg') + 1], paused: stopped, pid, args }
     })
     .toSorted((a, b) => (a.screens[0] < b.screens[0] ? -1 : 1))
 
@@ -512,14 +507,14 @@ describe('a playlist', () => {
     expect(await rows()).toEqual([])
   })
 
-  it('offers to install a missing backend, and does not start later by itself', async () => {
+  it('says the engine does not run, and does not start later by itself', async () => {
     const binary = path.join(env.bin.binDir, 'lovely')
     const id = await create([0, 1].map(keyOf))
     fs.renameSync(binary, `${binary}.away`)
     try {
-      expect(await real.playlist('playlist.start', { playlistId: id, screen: A })).toMatchObject({
+      expect(await real.playlist('playlist.start', { playlistId: id, screen: A })).toEqual({
         success: false,
-        missingBackend: true,
+        error: 'Lovely could not start',
       })
       expect(await rows()).toEqual([])
     } finally {
@@ -527,21 +522,8 @@ describe('a playlist', () => {
     }
   })
 
-  it('says which kind of wallpaper has no backend, so the right one is offered', async () => {
-    for (const program of ['swaybg', 'awww', 'awww-daemon']) {
-      fs.rmSync(path.join(env.bin.binDir, program), { force: true })
-    }
-    const image = await addImage('Dunes')
-    const id = await create([`local:${image}`])
-    expect(await real.playlist('playlist.start', { playlistId: id, screen: A })).toMatchObject({
-      success: false,
-      missingBackend: true,
-      wallpaperKind: 'image',
-    })
-  })
-
   // Regression: #178 review, a rotation that gave up kept its row through a manual apply
-  it('stays ended once a wallpaper is applied over it, after it gave up on a missing backend', async () => {
+  it('stays ended once a wallpaper is applied over it, after it gave up on an engine that does not run', async () => {
     const binary = path.join(env.bin.binDir, 'lovely')
     await playing([0])
     await quit()
@@ -549,12 +531,10 @@ describe('a playlist', () => {
     real = await launch(START)
     await real.restore()
     fs.renameSync(`${binary}.away`, binary)
-    // It runs no more, and its row waits for a launch that finds the backend
+    // It runs no more, and its row waits for a launch where the engine runs
     expect(real.app.service(RotationService).rotations().size).toBe(0)
     expect(await rows()).toMatchObject([{ screen: A }])
 
-    // The app looks for the program again after a few seconds
-    await real.advance(MINUTE)
     await real.wallpaper('wallpaper.setWallpaper', { backgroundId: folderOf(4), screen: A })
     await shows({ [A]: 4 })
     await quit()
@@ -565,7 +545,6 @@ describe('a playlist', () => {
   })
 
   it('mixes Wallpaper Engine wallpapers and images, each drawn by its own renderer', async () => {
-    writeFakeSwaybg(env.bin)
     const image = await addImage('Dunes')
     const id = await create([keyOf(0), `local:${image}`], { overrides: { scaling: 'fit' } })
     await real.playlist('playlist.start', { playlistId: id, screen: A })
@@ -574,8 +553,8 @@ describe('a playlist', () => {
 
     await real.advance(10 * MINUTE)
     await shows({ [A]: image })
-    // The playlist's overrides reach the image renderer too
-    expect(backends()[0].args).toEqual(expect.arrayContaining(['--mode', 'fit']))
+    // The playlist's overrides reach an image too
+    expect(backends()[0].args).toEqual(expect.arrayContaining(['--scaling', 'fit']))
     expect(await real.playlist('playlist.active', undefined)).toEqual([
       expect.objectContaining({ title: 'Dunes', wallpaperId: `local:${image}` }),
     ])

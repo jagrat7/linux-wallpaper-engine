@@ -1,5 +1,4 @@
 import { Effect, Layer, ManagedRuntime, type Context } from 'effect'
-import { BackendService } from './services/backends/backend'
 import { CompatibilityService } from './services/compatibility'
 import { DatabaseService } from './services/database/database'
 import { DisplayService } from './services/display'
@@ -8,7 +7,7 @@ import { MakerService } from './services/maker/maker'
 import { PlaylistService } from './services/playlists/playlist'
 import { ProviderService } from './services/providers/provider'
 import { RemoteService } from './services/remotes/remote'
-import { RendererService } from './services/renderers/renderer'
+import { RendererService } from './services/renderer/renderer'
 import { RotationService } from './services/rotation/rotation'
 import { SettingsService } from './services/settings'
 import { StoreService } from './services/store'
@@ -26,7 +25,6 @@ const Base = Layer.mergeAll(StoreService.layer, InvalidationService.layer, Datab
 
 const Core = Layer.mergeAll(
   SettingsService.layer,
-  BackendService.layer,
   RemoteService.layer,
   SystemThemeService.layer,
   UpdaterService.layer,

@@ -1,6 +1,5 @@
 import type { WallpaperKey } from '@wallpaperx/contracts/provider'
 import type { Placement } from '@wallpaperx/contracts/supervisor'
-import type { WallpaperKind } from '@wallpaperx/contracts/wallpaper'
 
 export type RotationCommand =
   /**
@@ -41,15 +40,13 @@ export type RotationFailure =
   | 'empty-playlist'
   /** No item of the playlist is installed, so the rotation ended. */
   | 'nothing-playable'
-  /** The backend is missing, or a version the app cannot drive. The rotation is kept for a later launch. */
-  | 'missing-backend'
-  | 'unusable-backend'
+  /** The engine does not run here. The rotation is kept for a later launch. */
+  | 'engine-unavailable'
   | 'failed'
 
 export interface RotationResult {
   changed: string[]
-  /** With the `kind` of the wallpaper that did not start, when it got that far. */
-  failed: { screen: string; reason: RotationFailure; message?: string; kind?: WallpaperKind }[]
+  failed: { screen: string; reason: RotationFailure; message?: string }[]
 }
 
 // ── Inside the rotation service ────────────────────────────────────────────

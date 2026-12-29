@@ -1,5 +1,4 @@
 import type { LastAppliedTarget } from '@/contexts/atoms/display-atoms'
-import { KIND_RENDERERS } from '@wallpaperx/contracts/provider'
 import type { Wallpaper } from '@wallpaperx/contracts/wallpaper'
 
 /** What a tile's button does now. `applying` and `downloading` are under way, so it waits. */
@@ -21,12 +20,12 @@ export interface WallpaperState {
  * draw it, such as Wallpaper Engine's `application` type, a Windows program.
  */
 export function wallpaperAction(
-  { kind, type }: Pick<Wallpaper, 'kind' | 'type'>,
+  { type }: Pick<Wallpaper, 'type'>,
   { path, activeScreens, isApplying, downloadPercent }: WallpaperState,
 ): WallpaperAction | undefined {
   if (isApplying) return 'applying'
   if (activeScreens.length > 0) return 'stop'
-  if (type === 'application' || KIND_RENDERERS[kind].length === 0) return undefined
+  if (type === 'application') return undefined
   if (path) return 'apply'
   return downloadPercent === null ? 'download' : 'downloading'
 }

@@ -13,7 +13,6 @@ import { COMPATIBILITY_OPTIONS } from '@wallpaperx/contracts/compatibility'
 import { SORT_OPTIONS, SORT_ORDER_OPTIONS } from '@wallpaperx/contracts/sort'
 import { WORKSHOP_SORT_OPTIONS } from '@wallpaperx/contracts/workshop'
 import { WALLPAPER_GRID_DENSITY_OPTIONS } from '@wallpaperx/contracts/grid'
-import { IMAGE_RENDERER_IDS } from '@wallpaperx/contracts/provider'
 import { contract } from './schema'
 
 const values = <V extends string>(options: readonly { value: V }[]) =>
@@ -56,9 +55,6 @@ export const SettingsUpdate = Schema.Struct({
 
   // Paths
   assetsDir: clearable(Schema.String),
-
-  // Renderers: null picks the first that works; getWallpapers' renderers says which draws
-  imageRenderer: clearable(Schema.Literals(IMAGE_RENDERER_IDS)),
 
   // App
   theme: optional(values(THEME_OPTIONS)),

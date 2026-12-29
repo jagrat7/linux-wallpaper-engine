@@ -113,55 +113,53 @@ test('keeps a deleted playlist playing, without settings that would stop it', as
   await expect.poll(() => machine.backends()).toEqual([])
 })
 
-// One Steam wallpaper and one still image, with nothing on PATH that draws images
-const imageTest = machineTest({ wallpapers: [aurora] }, (env) => {
+// One Steam wallpaper and one picture
+const imageTest = machineTest({ wallpapers: [aurora], wayland: true }, (env) => {
   fs.mkdirSync(path.join(env.home, 'Pictures'))
   fs.writeFileSync(path.join(env.home, 'Pictures', 'sea.png'), 'not really an image')
-  for (const name of ['swaybg', 'awww', 'awww-daemon']) {
-    fs.rmSync(path.join(env.bin.binDir, name), { force: true })
-  }
-  // Images are drawn on Wayland only, and CI has just X. The app itself stays on X11
-  return { WAYLAND_DISPLAY: 'wayland-lwe-test', GDK_BACKEND: 'x11' }
+  // CI has just X, so the app itself stays on X11
+  return { GDK_BACKEND: 'x11' }
 })
 
 imageTest(
-  'names the image backend after Random, and lists no images in window mode',
+  'draws pictures with the engine that draws the rest, on the screens and in the window',
   async ({ app, screen, electron, machine }) => {
     const main = electron.locator('main')
-    const dialog = screen.getByRole('dialog')
-    const card = (title: string) => dialog.getByRole('heading', title, { level: 3 })
+    const card = (title: string) =>
+      screen.getByRole('dialog').getByRole('heading', title, { level: 3 })
     const relaunchWith = async (settings: Partial<AppSettings>) => {
       const file = path.join(machine.userData, 'settings.json')
       fs.writeFileSync(file, JSON.stringify({ ...machine.settings(), ...settings }))
       await app.restart()
       await screen.getByRole('button', 'Displays').tap()
     }
+    const sea = path.join(machine.env.home, 'Pictures', 'sea.png')
 
-    await relaunchWith({ localFolders: [path.join(machine.env.home, 'Pictures')] })
+    await relaunchWith({ localFolders: [path.dirname(sea)] })
     await main.getByRole('button', 'Choose wallpaper').tap()
-    await expect(card('sea')).toBeVisible()
     await card(aurora.title).tap()
-    // On Wayland one engine draws every screen
-    const drawn = () => liveDaemons(machine.env.bin).flatMap(({ screens }) => Object.keys(screens))
-    await expect.poll(drawn).toEqual([machine.screenA])
+    const drawn = () =>
+      liveDaemons(machine.env.bin).map(({ screens }) =>
+        Object.fromEntries(Object.entries(screens).map(([name, { path: shown }]) => [name, shown])),
+      )
+    await expect.poll(drawn).toEqual([{ [machine.screenA]: machine.folderOf(aurora) }])
 
-    // Only the image is not showing yet, so Random picks it
+    // Only the picture is not showing yet, so Random picks it
     await electron
       .locator('[aria-label="Monitor layout"]')
       .getByRole('button', new RegExp(`^${machine.screenB}`))
       .tap()
     await main.getByRole('button', 'Random').tap()
-    await expect(dialog.getByRole('heading', /^(swaybg|awww) is missing$/)).toBeVisible()
-    await dialog.getByRole('button', 'Dismiss').tap()
+    await expect
+      .poll(drawn)
+      .toEqual([{ [machine.screenA]: machine.folderOf(aurora), [machine.screenB]: sea }])
 
     await relaunchWith({ windowMode: true })
-    await expect.poll(() => machine.backends()).toHaveLength(1)
     await main.getByRole('button', 'Choose wallpaper').tap()
-    await expect(card(aurora.title)).toBeVisible()
-    await expect(card('sea')).toBeHidden()
-    await card(aurora.title).tap()
-    await main.getByRole('button', 'Random').tap()
-    await expect(main.getByRole('button', `Window, ${aurora.title}`)).toBeVisible()
-    await expect.poll(() => machine.backends()).toHaveLength(1)
+    await card('sea').tap()
+    await expect(main.getByRole('button', 'Window, sea')).toBeVisible()
+    await expect
+      .poll(() => machine.backends().map(({ args }) => flagValue(args, '--bg')))
+      .toEqual([sea])
   },
 )

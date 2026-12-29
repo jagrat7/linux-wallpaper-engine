@@ -8,7 +8,6 @@ import {
   type MakerResult,
   type MakerSnapshot,
 } from '@wallpaperx/contracts/maker'
-import { WALLPAPER_ENGINE_BACKEND } from '@wallpaperx/contracts/provider'
 import { fromPromise } from '../../utils/effect'
 import {
   installProjectsDir,
@@ -16,7 +15,6 @@ import {
   readProjects,
   showInPreview,
 } from '../../utils/maker-project'
-import { BackendService } from '../backends/backend'
 import { InvalidationService } from '../invalidation'
 import { PlaylistService } from '../playlists/playlist'
 import { SettingsService } from '../settings'
@@ -33,14 +31,14 @@ import {
  * `projects/myprojects`, so without an install there are none, holding the editable
  * `maker.json` and the files the editor itself would write for it: project.json, scene.json,
  * models, materials and compiled `.tex` textures (docs/re/). The library finds them like any
- * other local scene. Previews are drawn by Lovely off screen (`--headless`) where
- * it can, as single frames one at a time and as a live stream (`makerPreviewResponse` in
- * utils/maker-project); an older renderer draws single frames in a window of its own.
+ * other local scene. Previews are drawn by Lovely off screen (`--headless`),
+ * as single frames one at a time and as a live stream (`makerPreviewResponse` in
+ * utils/maker-project).
  */
 export class MakerService extends Context.Service<
   MakerService,
   {
-    /** Where Wallpaper Engine is installed, whether previews can render, and every project the maker wrote. */
+    /** Where Wallpaper Engine is installed, and every project the maker wrote. */
     readonly snapshot: Effect.Effect<MakerSnapshot>
 
     /**
@@ -51,8 +49,7 @@ export class MakerService extends Context.Service<
     mutate(action: MakerAction): Effect.Effect<MakerResult>
 
     /**
-     * One frame of a project as Lovely plays it. Drawn off screen where the
-     * renderer takes `--headless`, else in a window of its own, never on a screen's background.
+     * One frame of a project as Lovely plays it. Drawn off screen.
      * Callers that ask for the same project while its render waits share it. The frame also
      * replaces the project's preview image unless the author picked a custom cover.
      */
@@ -62,7 +59,6 @@ export class MakerService extends Context.Service<
   static readonly layer = Layer.effect(
     MakerService,
     Effect.gen(function* () {
-      const backends = yield* BackendService
       const invalidation = yield* InvalidationService
       const playlists = yield* PlaylistService
       const settings = yield* SettingsService
@@ -99,37 +95,12 @@ export class MakerService extends Context.Service<
         () => new Error(NO_INSTALL_MESSAGE),
       )
 
-      // Lovely as installed: whether it is there, and the optional flags its help lists
-      const engine = Effect.map(backends.query([WALLPAPER_ENGINE_BACKEND]), (states) => {
-        const state = states.get(WALLPAPER_ENGINE_BACKEND.command)
-        const accepts = state?.accepts ?? []
-        return {
-          installed: state?.installed ?? false,
-          accepts,
-          canAnimateModels: accepts.includes('--check-model'),
-        }
-      })
-
       const snapshot = Effect.gen(function* () {
         const found = yield* install
-        const [{ installed, accepts, canAnimateModels }, projects] = yield* Effect.all(
-          [
-            engine,
-            files.withPermit(Effect.promise(async () => (found ? readProjects(found.root) : []))),
-          ],
-          { concurrency: 'unbounded' },
+        const projects = yield* files.withPermit(
+          Effect.promise(async () => (found ? readProjects(found.root) : [])),
         )
-        return {
-          install: found,
-          canRender: installed,
-          canStream: accepts.includes('--headless') && accepts.includes('--frame-stream'),
-          canEditLive: accepts.includes('--properties-file'),
-          canAnimateModels,
-          canWrapLoop: accepts.includes('wraploop'),
-          canAnimateLayers: accepts.includes('layer-keyframes'),
-          canRunEvents: accepts.includes('animation-events'),
-          projects,
-        } satisfies MakerSnapshot
+        return { install: found, projects } satisfies MakerSnapshot
       })
 
       const mutate = Effect.fnUntraced(function* (action: MakerAction) {
@@ -150,11 +121,8 @@ export class MakerService extends Context.Service<
             return { success: true, live } satisfies MakerResult
           }
           const { root, assetsDir } = yield* folders
-          // Only a model asks what the renderer can do, as that takes running it
-          const { canAnimateModels } =
-            action.kind === 'addModel' ? yield* engine : { canAnimateModels: false }
           const result = yield* files.withPermit(
-            fromPromise(() => writeAction(action, root, assetsDir, canAnimateModels)),
+            fromPromise(() => writeAction(action, root, assetsDir)),
           )
           if (result.success && (action.kind === 'create' || action.kind === 'delete')) {
             invalidation.emit('wallpaper.getWallpapers')
@@ -191,16 +159,11 @@ export class MakerService extends Context.Service<
         Effect.gen(function* () {
           const id = yield* Schema.decodeUnknownEffect(MakerProjectId)(input)
           const { root, assetsDir } = yield* folders
-          const { accepts } = yield* engine
           const png = yield* fromPromise(() =>
             captureProject(
               root,
               id,
-              {
-                assetsDir,
-                headless: accepts.includes('--headless'),
-                particleSettleMs: PARTICLE_SETTLE_MS,
-              },
+              { assetsDir, particleSettleMs: PARTICLE_SETTLE_MS },
               (run) => runInTurn(turn.withPermit(Effect.promise(run))),
               // The library and the project list show the wallpaper as it now looks
               (dir, frame) => writeThumbnail(dir, nativeImage.createFromBuffer(frame)),

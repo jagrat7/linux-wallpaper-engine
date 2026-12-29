@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import * as os from 'node:os'
 import * as path from 'node:path'
 import {
@@ -10,13 +11,9 @@ import {
   type ApplyWallpaperOptions,
   type WallpaperOverrides,
 } from '@wallpaperx/contracts/wallpaper'
-import { WALLPAPER_ENGINE_BACKEND } from '@wallpaperx/contracts/provider'
-import { escapeRegExp } from '../../../utils/host'
-import { awwwCacheHome, awwwNamespace } from '../awww/awww.utils'
-import type { DaemonSettings, ShowArgs } from './wallpaper-engine.types'
-
-/** The command the renderer runs. */
-export const BACKEND = WALLPAPER_ENGINE_BACKEND.command
+import { ENGINE } from '@wallpaperx/contracts/engine'
+import { escapeRegExp } from '../../utils/host'
+import type { DaemonSettings, ShowArgs } from './engine.types'
 
 // How long a compatibility probe runs before what it wrote counts as its verdict
 export const PROBE_TIMEOUT_MS = 5000
@@ -29,7 +26,7 @@ export const PROBE_DRAIN_MS = 1000
 // The program, wherever it runs from, as itself or behind a Nix wrapper. Under its former name
 // too: a crashed run of an earlier release leaves one drawing on the screens. A folder named
 // `lovely` is not the program
-const PROGRAM = `(^|/)\\.?(${BACKEND}|${WALLPAPER_ENGINE_BACKEND.formerCommand})(-[^ /]*)?`
+const PROGRAM = `(^|/)\\.?(${ENGINE.command}|${ENGINE.formerCommand})(-[^ /]*)?`
 
 /** A pattern matching a backend run with `flag value` as a whole argument. */
 export const backendArgPattern = (flag: string, value: string): string =>
@@ -58,6 +55,18 @@ export const screenPatterns = (
   ]
 }
 
+// ── What earlier versions of the app drew images with ──────────────────────
+
+/**
+ * The command-line pattern of a swaybg the app started on `screen` with `file`. It
+ * names the image too, so one the compositor or the user runs is never matched.
+ */
+export const formerSwaybgPattern = (screen: string, file: string): string =>
+  `swaybg --output ${escapeRegExp(screen)} --image ${escapeRegExp(file)} --mode `
+
+/** The command-line pattern of the awww daemon the app started, in its own namespace and nobody else's. */
+export const formerAwwwPattern = (): string => `^awww-daemon --namespace ${appNamespace()} `
+
 // ── Building the command line ──────────────────────────────────────────────
 
 const WINDOW_SIZE_PATTERN = /^(\d+)x(\d+)$/
@@ -83,7 +92,7 @@ export const parseWindowGeometry = (
 }
 
 /**
- * How the wallpaper in `folder` plays on `screens` with the settings as they
+ * How the wallpaper in `folder`, or that image or video file, plays on `screens` with the settings as they
  * are now. The window-mode screen draws in a window of the size the settings give.
  */
 export const startOptions = (
@@ -207,20 +216,32 @@ export const DAEMON_CRASH_WINDOW_MS = 60_000
 /** How long a new wallpaper takes to come on. */
 export const DAEMON_TRANSITION_MS = 500
 
+/** Where this copy of the app keeps what it can make again. */
+export const appCacheHome = (env: NodeJS.ProcessEnv = process.env): string =>
+  path.join(env.XDG_CACHE_HOME || path.join(os.homedir(), '.cache'), 'linux-wallpaper-engine')
+
+/**
+ * This copy of the app in the names of what it runs. The same on every launch, so what
+ * a crashed run left is found, and another for a copy with its own folders (a dev
+ * instance, a test run), so none of them stops another's.
+ */
+export const appNamespace = (env: NodeJS.ProcessEnv = process.env): string =>
+  `wallpaperx-${createHash('sha256').update(appCacheHome(env)).digest('hex').slice(0, 8)}`
+
 /**
  * Where the daemon keeps its state, the app's own so the user's is never read
  * or written. The app says what each screen shows, so the daemon must find
  * nothing to bring back: `daemonSavedState` is emptied before each start.
  */
 export const daemonStateHome = (env: NodeJS.ProcessEnv = process.env): string =>
-  path.join(awwwCacheHome(env), 'engine')
+  path.join(appCacheHome(env), 'engine')
 
 /** What the daemon saved about its screens. Its logs are beside it and stay. */
 export const daemonSavedState = (): string => path.join(daemonStateHome(), 'lwe', 'engine')
 
 /** The socket of this copy of the app's daemon, the same on every launch, so one a crashed run left is found. */
 export const daemonSocket = (env: NodeJS.ProcessEnv = process.env): string =>
-  path.join(env.XDG_RUNTIME_DIR || os.tmpdir(), `${awwwNamespace(env)}.engine.sock`)
+  path.join(env.XDG_RUNTIME_DIR || os.tmpdir(), `${appNamespace(env)}.engine.sock`)
 
 /** The command-line pattern of a daemon this copy of the app started. */
 export const daemonPattern = (): string => backendArgPattern('--socket', daemonSocket())

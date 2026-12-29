@@ -2,9 +2,9 @@ import type { ChildProcess } from 'node:child_process'
 import type { Socket } from 'node:net'
 import type { WallpaperTransition } from '@wallpaperx/contracts/app'
 import type { ScalingOption } from '@wallpaperx/contracts/display'
-import type { WallpaperKey } from '@wallpaperx/contracts/provider'
+import type { ScreenItem } from '@wallpaperx/contracts/wallpaper'
 import type { Deferred } from 'effect'
-import type { OnExit } from '../renderer.types'
+import type { OnExit } from './renderer.types'
 
 /** The settings one daemon has for every screen. */
 export interface DaemonSettings {
@@ -30,7 +30,7 @@ export interface ShowArgs {
 
 /** What one screen of the daemon shows. */
 export interface DaemonScreen {
-  wallpaperId: WallpaperKey
+  item: ScreenItem
   args: ShowArgs
   paused: boolean
   /** The start that put it there, told when the daemon is lost. Also tells an old session it no longer has the screen. */

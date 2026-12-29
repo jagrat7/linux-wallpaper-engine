@@ -1,5 +1,4 @@
 import { useContext } from 'react'
-import { useAtomValue } from '@effect/atom-react'
 import { Bone, Trash2 } from 'lucide-react'
 import { MAKER_BONE_PHYSICS, type MakerBone, type MakerLayer } from '@wallpaperx/contracts/maker'
 import { SelectControl } from '@/components/settings/controls/select-control'
@@ -7,7 +6,6 @@ import { Button } from '@/components/ui/button'
 import { IconButton } from '@/components/ui/icon-button'
 import type { MakerChange } from '@/hooks/use-maker-editor'
 import { changeBones, changeLayer, removeBone } from '@/lib/maker'
-import { dataOf, rpcQuery } from '@/lib/rpc'
 import { cn } from '@/lib/utils'
 import { BoneContext } from './bone-context'
 import { InspectorRow } from './inspector-row'
@@ -29,8 +27,6 @@ interface BoneSettingsProps {
 /** Bones that make a picture move: a button to place them on the canvas, and how each one moves. */
 export function BoneSettings({ layer, change }: BoneSettingsProps) {
   const { editing, edit } = useContext(BoneContext)
-  // A bone that moves by itself came with the same version of the renderer as animated models
-  const canSwing = useAtomValue(rpcQuery('maker.snapshot'), dataOf)?.canAnimateModels ?? false
   const placing = editing?.layerId === layer.id
   const { bones = [], seconds = 0 } = layer.skeleton ?? {}
   const bone = placing ? bones.find(({ id }) => id === editing.bone) : undefined
@@ -127,22 +123,20 @@ export function BoneSettings({ layer, change }: BoneSettingsProps) {
               )}
             </InspectorRow>
           ))}
-          {canSwing && (
-            <InspectorRow label="By itself">
-              {(labelId) => (
-                <SelectControl
-                  options={PHYSICS_OPTIONS}
-                  value={bone.physics}
-                  labelledBy={labelId}
-                  onChange={(value) => {
-                    const physics = MAKER_BONE_PHYSICS.find((candidate) => candidate === value)
-                    if (physics) update('physics', { physics })
-                  }}
-                  triggerClassName={cn(PANEL_FIELD, 'h-7 w-full max-w-none text-xs')}
-                />
-              )}
-            </InspectorRow>
-          )}
+          <InspectorRow label="By itself">
+            {(labelId) => (
+              <SelectControl
+                options={PHYSICS_OPTIONS}
+                value={bone.physics}
+                labelledBy={labelId}
+                onChange={(value) => {
+                  const physics = MAKER_BONE_PHYSICS.find((candidate) => candidate === value)
+                  if (physics) update('physics', { physics })
+                }}
+                triggerClassName={cn(PANEL_FIELD, 'h-7 w-full max-w-none text-xs')}
+              />
+            )}
+          </InspectorRow>
         </div>
       )}
     </div>

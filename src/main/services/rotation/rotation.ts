@@ -269,7 +269,7 @@ export class RotationService extends Context.Service<
             `Rotation on ${screen}: ${state.sequence[state.position]} did not start${outcome.message ? ` (${outcome.message})` : ''}`,
           )
           if (failures >= state.sequence.length) {
-            if (outcome.reason === 'missing-backend' || outcome.reason === 'unusable-backend') {
+            if (outcome.reason === 'engine-unavailable') {
               running.delete(screen)
               yield* announce
             } else yield* endUnplayable(screen)
@@ -388,7 +388,7 @@ export class RotationService extends Context.Service<
             const outcome = outcomeOf(shown, screen)
             if (outcome === 'shown') into.changed.push(screen)
             else {
-              into.failed.push({ screen, ...outcome, kind: resolved.item.kind })
+              into.failed.push({ screen, ...outcome })
               if (starting && outcome.reason !== 'failed') {
                 yield* end(screen)
                 continue

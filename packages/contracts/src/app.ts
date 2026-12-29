@@ -6,7 +6,6 @@ import { DEFAULT_WALLPAPER_GRID_DENSITY, type WallpaperGridDensity } from './gri
 import { DEFAULT_FAVORITE_DISCOVER_SECTION_IDS, type WorkshopSortBy } from './workshop'
 import type { AgeRating, PlaybackInvalidationKey, WallpaperFilterType } from './wallpaper'
 import type { WallpaperColor } from './color'
-import type { ImageRendererId } from './provider'
 
 /** A query the main process announces has changed, so the renderer reads it again. */
 export type InvalidationKey =
@@ -42,7 +41,7 @@ export interface AppSettings {
 
   // Display settings (backend supported)
   defaultScaling: ScalingOption
-  /** How a Wallpaper Engine wallpaper comes on over the last one. */
+  /** How a wallpaper comes on over the last one. */
   wallpaperTransition: WallpaperTransition
   disableMouse: boolean
   disableParallax: boolean
@@ -50,13 +49,6 @@ export interface AppSettings {
 
   // Paths (backend supported)
   assetsDir: string | null
-
-  /**
-   * The renderer that draws still images. Null picks the first of
-   * `IMAGE_RENDERER_IDS` that works here. A choice that stops working falls back
-   * to one that does; the catalog's `renderers` says which draws and why.
-   */
-  imageRenderer: ImageRendererId | null
 
   /**
    * The folders the local provider reads, in place, as absolute paths. Changed
@@ -135,7 +127,6 @@ export const DEFAULT_SETTINGS: AppSettings = {
 
   // Paths
   assetsDir: null,
-  imageRenderer: null,
   localFolders: [],
 
   // App

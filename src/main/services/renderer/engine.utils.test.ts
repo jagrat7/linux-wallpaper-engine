@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vite-plus/test'
-import { backendArgPattern, screenPatterns } from './wallpaper-engine.utils'
+import { backendArgPattern, screenPatterns } from './engine.utils'
 
 describe('backendArgPattern', () => {
   it('does not let a shorter screen name match a prefixed one', () => {
