@@ -1,6 +1,10 @@
 import { Rpc, RpcGroup } from 'effect/rpc'
 import { Schema } from 'effect'
-import { AUTO_HIDE_BARS_OPTIONS, type AppSettings } from '@wallpaperx/contracts/app'
+import {
+  AUTO_HIDE_BARS_OPTIONS,
+  WALLPAPER_TRANSITION_OPTIONS,
+  type AppSettings,
+} from '@wallpaperx/contracts/app'
 import { THEME_OPTIONS, type SystemTheme } from '@wallpaperx/contracts/theme'
 import { SCALING_OPTIONS } from '@wallpaperx/contracts/display'
 import { AGE_RATING_OPTIONS, FILTER_TYPE_OPTIONS } from '@wallpaperx/contracts/wallpaper'
@@ -45,6 +49,7 @@ export const SettingsUpdate = Schema.Struct({
 
   // Display
   defaultScaling: optional(values(SCALING_OPTIONS)),
+  wallpaperTransition: optional(values(WALLPAPER_TRANSITION_OPTIONS)),
   disableMouse: optional(Schema.Boolean),
   disableParallax: optional(Schema.Boolean),
   disableParticles: optional(Schema.Boolean),

@@ -1,5 +1,6 @@
 import type { Effect } from 'effect'
 import type { StartFailureReason } from './renderer'
+import type { WallpaperKey } from './provider'
 import type { ScreenItem, WallpaperKind } from './wallpaper'
 
 // The commands the supervisor takes and what it answers with
@@ -30,16 +31,17 @@ export type PlacementsFrom = (
 
 export type SupervisorCommand =
   /**
-   * Put items on screens, replacing what is there.
+   * Put items on screens, replacing what is there. What a screen showed stops
+   * only once its new item can be seen, so the desktop never shows in between.
    * The rest of a stopped session restarts together, as one start, with its own item.
    * A new session on a screen marked paused is paused again.
-   * A screen whose start fails is forgotten, except on `missing-backend` or `unusable-backend`, where it keeps what it showed before, saved and not live.
+   * A screen whose start fails keeps playing what it showed. One that showed nothing is forgotten, except on `missing-backend` or `unusable-backend`, where it stays saved and not live.
    * Announces `wallpaper.applied`.
    */
   | { kind: 'show'; placements: Placement[] }
   /**
    * Start every screen again with what it shows, in one `show`. A screen that is
-   * not placed again is cleared and forgotten, or stays saved and not live when a
+   * not placed again is cleared and forgotten, or keeps what it has when a
    * start finds the backend missing or unusable.
    * The launch uses it to bring back the last run's screens, and a change of
    * settings or of a wallpaper's overrides to apply it: the renderer reads both
@@ -53,9 +55,16 @@ export type SupervisorCommand =
    * screens whose playlist moved on while the app was closed.
    *
    * With `kinds`, only the screens showing those kinds start again, and the
-   * rest are left alone, as a change of the image renderer needs.
+   * rest are left alone, as a change of the image renderer needs. With
+   * `wallpaperId`, only the screens showing that wallpaper, as a change of its
+   * overrides needs.
    */
-  | { kind: 'restart'; kinds?: WallpaperKind[]; instead?: PlacementsFrom }
+  | {
+      kind: 'restart'
+      kinds?: WallpaperKind[]
+      wallpaperId?: WallpaperKey
+      instead?: PlacementsFrom
+    }
   /**
    * Clear screens. All screens when `screens` is left out; in window mode the
    * window goes with any screen named.

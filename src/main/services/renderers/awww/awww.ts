@@ -183,7 +183,7 @@ export class AwwwRenderer implements IRenderer {
     }
 
     for (const screen of screens) launched.daemon.screens.set(screen, onExit)
-    return screens.map((screen) => this.session(launched.daemon, screen))
+    return screens.map((screen) => this.session(launched.daemon, screen, onExit))
   })
 
   // ── The daemon ───────────────────────────────────────────────────────────
@@ -287,13 +287,18 @@ export class AwwwRenderer implements IRenderer {
 
   // ── Screens ──────────────────────────────────────────────────────────────
 
-  /** The session for one screen. Stopping it releases the screen; a still image has nothing to pause. */
-  private session(daemon: AwwwDaemon, screen: string): RenderSession {
+  /**
+   * The session for one screen. Stopping it releases the screen, unless a later
+   * start drew on it, which `onExit` tells apart; a still image has nothing to pause.
+   */
+  private session(daemon: AwwwDaemon, screen: string, onExit: OnExit): RenderSession {
     return {
       screens: [screen],
-      stop: Effect.suspend(() =>
-        daemon.screens.delete(screen) ? this.release([screen]) : Effect.void,
-      ),
+      stop: Effect.suspend(() => {
+        if (daemon.screens.get(screen) !== onExit) return Effect.void
+        daemon.screens.delete(screen)
+        return this.release([screen])
+      }),
       pause: Effect.succeed(true),
       resume: Effect.succeed(true),
     }

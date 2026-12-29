@@ -1,4 +1,5 @@
-import type { ChildProcess } from 'node:child_process'
+import type { EventEmitter } from 'node:events'
+import type { Readable } from 'node:stream'
 import { Array as Arr, Clock, Context, Effect, Fiber, FiberSet, Layer } from 'effect'
 import { hostCommandExists } from '../utils/host'
 import type { ProbeResult } from '@wallpaperx/contracts/renderer'
@@ -22,6 +23,16 @@ import {
 import { parseStderrToStatus } from './compatibility.utils'
 
 /**
+ * What the check reads of a backend: its stderr and how it ended. A process, or
+ * the part of a shared one's output that belongs to a wallpaper.
+ */
+export interface BackendOutput {
+  stderr: Readable | null
+  on: EventEmitter['on']
+  off: EventEmitter['off']
+}
+
+/**
  * How each wallpaper runs on this machine: what a probe or a running backend
  * wrote, or the user's own mark, saved in the `compatibility` table by
  * wallpaper id (docs/adr/0005-sqlite-through-effect-sql.md). A scan never
@@ -42,7 +53,7 @@ export class CompatibilityService extends Context.Service<
      * while that is being checked; a wallpaper with a result is let go then, so
      * its output is not kept. Never throws: a database error is logged.
      */
-    monitorProcess(proc: ChildProcess, wallpaperId: WallpaperKey): void
+    monitorProcess(proc: BackendOutput, wallpaperId: WallpaperKey): void
 
     /** Saves the user's mark on a wallpaper. A scan never replaces it. */
     setCompatibility(
@@ -105,7 +116,7 @@ export class CompatibilityService extends Context.Service<
        * while that is being checked; a wallpaper with a result is let go then, so
        * its output is not kept. Never throws: a database error is logged.
        */
-      function monitorProcess(proc: ChildProcess, wallpaperId: WallpaperKey): void {
+      function monitorProcess(proc: BackendOutput, wallpaperId: WallpaperKey): void {
         let stderrData = ''
         // Undefined while the database is asked whether to record this wallpaper
         let recording: boolean | undefined

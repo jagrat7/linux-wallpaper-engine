@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { WALLPAPER_ENGINE_BACKEND, type Backend } from '@wallpaperx/contracts/provider'
 
 // Fake host programs for tests: a `linux-wallpaperengine` that stays alive, display
@@ -19,6 +20,8 @@ export interface FakeBin {
   binDir: string
   logDir: string
 }
+
+const FAKE_DAEMON = fileURLToPath(new URL('./fake-engine-daemon.mjs', import.meta.url))
 
 // Ends each call in a `<name>.calls` log, after its NUL-terminated arguments
 const CALL_END = '\x1e'
@@ -119,6 +122,8 @@ export const writeFakeBackend = (bin: FakeBin, real?: string): string =>
       `printf '%s\\0' "$@" $'\\x1e' > ${quote(bin.logDir)}/backend.$$.args`,
       ...(real === undefined
         ? [
+            // The daemon, which takes its wallpapers over the socket
+            `case " $* " in *" --daemon "*) exec -a linux-wallpaperengine ${quote(process.execPath)} ${quote(FAKE_DAEMON)} ${quote(bin.logDir)} "$@";; esac`,
             'case " $* " in *exit-early*) echo "cannot load scene" >&2; exit 1;; esac',
             // A wallpaper folder can script the backend: what it writes to stderr, and whether it dies
             'for arg in "$@"; do',
@@ -416,6 +421,29 @@ export const callsOf = (bin: FakeBin, name: string): string[][] => {
   }
   return calls.slice(0, -1)
 }
+
+/** What a live fake daemon was started with, was told, and shows on each screen. */
+export interface FakeDaemon {
+  pid: number
+  argv: string[]
+  commands: { cmd: string; args?: Record<string, unknown> }[]
+  screens: Record<string, Record<string, unknown>>
+  global: Record<string, unknown>
+}
+
+/** Every fake `linux-wallpaperengine --daemon` of this run still alive. */
+export const liveDaemons = (bin: FakeBin): FakeDaemon[] =>
+  liveBackends(bin).flatMap(({ pid, args }) => {
+    if (!args.includes('--daemon')) return []
+    try {
+      const state = JSON.parse(
+        fs.readFileSync(path.join(bin.logDir, `daemon.${pid}.json`), 'utf8'),
+      ) as Omit<FakeDaemon, 'pid'>
+      return [{ pid, ...state }]
+    } catch {
+      return []
+    }
+  })
 
 // ── Processes ──────────────────────────────────────────────────────────────
 

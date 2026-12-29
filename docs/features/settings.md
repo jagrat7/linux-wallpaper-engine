@@ -5,7 +5,7 @@ The Settings page holds the global preferences that apply to every wallpaper (pe
 ## Sub-features
 
 - `settings-toggle`: switches such as `Pause on fullscreen apps`, `Mute`, `Mouse interaction` and `Displays in bottom bar` save at once. `Mouse interaction`, `Parallax`, `Particles` and `Mute when another app plays sound` say what happens when they are on, so they store the opposite in `disableMouse`, `disableParallax`, `disableParticles` and `noAutomute`. `Start in tray` and `Close to tray` show under `System tray` while it is on, and `Window size` under `Window mode` while that is on. With `Displays in bottom bar` off, the bottom bar keeps only its page buttons. `Auto-hide bars` (`None`, `Top`, `Bottom`, `Both`) picks which bars stay out of sight until the pointer is within 16px of their edge of the window: the filter bar at the top, the bottom bar at the bottom.
-- `settings-select`: comboboxes such as `Maximum FPS`, `Scaling` and `Theme` save at once.
+- `settings-select`: comboboxes such as `Maximum FPS`, `Scaling` and `Theme` save at once. `Transition` (`None`, `Fade`, `Wipe`, `Wave`, `Grow`) is how the next Wallpaper Engine wallpaper comes on, on Wayland.
 - `settings-slider`: the `Volume` slider saves.
 - `settings-tiles`: the size of the tiles is not on this page. `Tiles` (`Compact`/`Medium`/`Large`), at the end of the sort menu on Installed, Browse and the playlist editor, saves `wallpaperGridDensity` for every grid and leaves the menu open.
 - `settings-reset`: `Reset to defaults` (no confirmation) restores `DEFAULT_SETTINGS` (`packages/contracts/src/app.ts`).

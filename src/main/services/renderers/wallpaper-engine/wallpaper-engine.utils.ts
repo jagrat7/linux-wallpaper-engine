@@ -1,4 +1,10 @@
-import type { AppSettings } from '@wallpaperx/contracts/app'
+import * as os from 'node:os'
+import * as path from 'node:path'
+import {
+  DEFAULT_SETTINGS,
+  type AppSettings,
+  type WallpaperTransition,
+} from '@wallpaperx/contracts/app'
 import {
   WINDOW_SCREEN,
   type ApplyWallpaperOptions,
@@ -6,6 +12,8 @@ import {
 } from '@wallpaperx/contracts/wallpaper'
 import { WALLPAPER_ENGINE_BACKEND } from '@wallpaperx/contracts/provider'
 import { escapeRegExp } from '../../../utils/host'
+import { awwwCacheHome, awwwNamespace } from '../awww/awww.utils'
+import type { DaemonSettings, ShowArgs } from './wallpaper-engine.types'
 
 /** The command the renderer runs. */
 export const BACKEND = WALLPAPER_ENGINE_BACKEND.command
@@ -173,3 +181,110 @@ export const probeArgs = (wallpaperPath: string): string[] => [
   '--silent',
   wallpaperPath,
 ]
+
+// ── The daemon that draws every screen ─────────────────────────────────────
+
+/** How long the daemon may take to answer on its socket after it starts. */
+export const DAEMON_READY_TIMEOUT_MS = 5000
+
+/** How often its socket is tried while it starts. */
+export const DAEMON_READY_POLL_MS = 25
+
+/** How long one command may take. A large scene loads before `show` answers. */
+export const DAEMON_COMMAND_TIMEOUT_MS = 30_000
+
+/** A daemon that dies again within this long is not started another time. */
+export const DAEMON_CRASH_WINDOW_MS = 60_000
+
+/** How long a new wallpaper takes to come on. */
+export const DAEMON_TRANSITION_MS = 500
+
+/**
+ * Where the daemon keeps its state, the app's own so the user's is never read
+ * or written. The app says what each screen shows, so the daemon must find
+ * nothing to bring back: `daemonSavedState` is emptied before each start.
+ */
+export const daemonStateHome = (env: NodeJS.ProcessEnv = process.env): string =>
+  path.join(awwwCacheHome(env), 'engine')
+
+/** What the daemon saved about its screens. Its logs are beside it and stay. */
+export const daemonSavedState = (): string => path.join(daemonStateHome(), 'lwe', 'engine')
+
+/** The socket of this copy of the app's daemon, the same on every launch, so one a crashed run left is found. */
+export const daemonSocket = (env: NodeJS.ProcessEnv = process.env): string =>
+  path.join(env.XDG_RUNTIME_DIR || os.tmpdir(), `${awwwNamespace(env)}.engine.sock`)
+
+/** The command-line pattern of a daemon this copy of the app started. */
+export const daemonPattern = (): string => backendArgPattern('--socket', daemonSocket())
+
+/** The settings of `options` that hold for every screen. */
+export const daemonSettings = (
+  options: ApplyWallpaperOptions,
+  assetsDir: string | null,
+  transition: WallpaperTransition,
+): DaemonSettings => ({
+  fps: options.fps ?? DEFAULT_SETTINGS.fps,
+  fullscreen: options.noFullscreenPause ? 'off' : 'pause',
+  automute: !options.noAutomute,
+  assetsDir,
+  transition,
+})
+
+/** The daemon's command line. It starts with no wallpaper and waits for commands. */
+export const daemonArgs = (settings: DaemonSettings): string[] => [
+  '--daemon',
+  '--socket',
+  daemonSocket(),
+  '--fps',
+  String(settings.fps),
+  '--fullscreen',
+  // The command line's name for `off`
+  settings.fullscreen === 'off' ? 'keep' : settings.fullscreen,
+  ...(settings.automute ? [] : ['--noautomute']),
+  ...(settings.assetsDir ? ['--assets-dir', settings.assetsDir] : []),
+]
+
+/** How the wallpaper of `options` plays, as the daemon's `show` takes it. Its overrides win. */
+export const showArgs = (
+  options: ApplyWallpaperOptions,
+  overrides: WallpaperOverrides,
+): ShowArgs => ({
+  path: options.backgroundId,
+  scaling: overrides.scaling ?? options.scaling ?? 'default',
+  properties: overrides.customProperties ?? {},
+  particles: !(overrides.disableParticles ?? options.disableParticles),
+  volume: options.silent ? 0 : (overrides.volume ?? options.volume ?? DEFAULT_SETTINGS.volume),
+  mouse: !(overrides.disableMouse ?? options.disableMouse),
+  audio_processing: overrides.audioProcessing ?? !options.noAudioProcessing,
+  parallax: !(overrides.disableParallax ?? options.disableParallax),
+})
+
+// What a wallpaper is loaded with; the rest can change while it plays
+const loaded = ({ path, scaling, particles, properties }: ShowArgs) =>
+  JSON.stringify([
+    path,
+    scaling,
+    particles,
+    Object.entries(properties).toSorted(([a], [b]) => (a < b ? -1 : 1)),
+  ])
+
+/**
+ * The commands that take a screen from `from` to `to` while its wallpaper plays
+ * on, or undefined when it has to load again, as for another scaling.
+ */
+export const liveChanges = (
+  from: ShowArgs,
+  to: ShowArgs,
+): { cmd: string; args: Record<string, unknown> }[] | undefined => {
+  if (loaded(from) !== loaded(to)) return undefined
+  return [
+    ...(from.volume === to.volume ? [] : [{ cmd: 'set-volume', args: { volume: to.volume } }]),
+    ...(from.mouse === to.mouse ? [] : [{ cmd: 'set-mouse', args: { enabled: to.mouse } }]),
+    ...(from.audio_processing === to.audio_processing
+      ? []
+      : [{ cmd: 'set-audio', args: { enabled: to.audio_processing } }]),
+    ...(from.parallax === to.parallax
+      ? []
+      : [{ cmd: 'set-parallax', args: { enabled: to.parallax } }]),
+  ]
+}

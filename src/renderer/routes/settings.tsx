@@ -12,7 +12,11 @@ import { dataOf, errorOf, isLoading, rpcMutation, rpcQuery } from '@/lib/rpc'
 import { useTheme } from '@/components/theme-provider'
 import { THEME_OPTIONS } from '@wallpaperx/contracts/theme'
 import { SCALING_OPTIONS } from '@wallpaperx/contracts/display'
-import { AUTO_HIDE_BARS_OPTIONS, type AppSettings } from '@wallpaperx/contracts/app'
+import {
+  AUTO_HIDE_BARS_OPTIONS,
+  WALLPAPER_TRANSITION_OPTIONS,
+  type AppSettings,
+} from '@wallpaperx/contracts/app'
 import { PROVIDER_IDS } from '@wallpaperx/contracts/provider'
 import { getFpsOptions } from '@/lib/utils'
 import { CompatibilityScanRow } from '@/components/settings/compatibility-scan-row'
@@ -222,6 +226,15 @@ function SettingsPage() {
               options={SCALING_OPTIONS}
               value={settings.defaultScaling}
               onChange={(value) => updateSetting('defaultScaling', value)}
+              size="sm"
+              triggerClassName="w-32"
+            />
+          </SettingRow>
+          <SettingRow label="Transition">
+            <SelectControl
+              options={WALLPAPER_TRANSITION_OPTIONS}
+              value={settings.wallpaperTransition}
+              onChange={(value) => updateSetting('wallpaperTransition', value)}
               size="sm"
               triggerClassName="w-32"
             />

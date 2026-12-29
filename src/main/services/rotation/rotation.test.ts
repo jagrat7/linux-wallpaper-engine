@@ -694,7 +694,8 @@ describe('a playlist', () => {
     await settledRows(([row]) => row?.failures === 1)
     await real.advance(2_000)
     expect(await settledRows((found) => found.length === 0)).toEqual([])
-    await shows({})
+    // The last one that started plays on
+    await shows({ [A]: 0 })
   })
 
   it('plays in the window in window mode, on the first screen’s item, and ends when the window goes', async () => {

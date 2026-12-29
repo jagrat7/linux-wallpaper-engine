@@ -199,8 +199,6 @@ export const WallpaperHandlers = WallpaperRpcs.toLayer(
         ({ live, item }) => live && item.wallpaperId === wallpaperId,
       )
 
-    const restart = Effect.orDie(supervisor.dispatch({ kind: 'restart' }))
-
     const saveWallpaperOverrides = (wallpaperId: WallpaperKey, overrides: WallpaperOverrides) =>
       Effect.gen(function* () {
         yield* Effect.orDie(provider.saveOverrides(wallpaperId, overrides))
@@ -208,7 +206,7 @@ export const WallpaperHandlers = WallpaperRpcs.toLayer(
         yield* FiberHandle.run(
           pendingRestart,
           Effect.sleep(RESTART_DEBOUNCE_MS).pipe(
-            Effect.andThen(supervisor.dispatch({ kind: 'restart' })),
+            Effect.andThen(supervisor.dispatch({ kind: 'restart', wallpaperId })),
             Effect.catch((error) => Effect.logError('Restarting the screens failed:', error)),
             Effect.asVoid,
           ),
@@ -218,7 +216,9 @@ export const WallpaperHandlers = WallpaperRpcs.toLayer(
     const resetWallpaperOverrides = (wallpaperId: WallpaperKey) =>
       Effect.gen(function* () {
         yield* Effect.orDie(provider.saveOverrides(wallpaperId, {}))
-        if (isShowing(wallpaperId)) yield* restart
+        if (isShowing(wallpaperId)) {
+          yield* Effect.orDie(supervisor.dispatch({ kind: 'restart', wallpaperId }))
+        }
       })
 
     // ── Compatibility ──────────────────────────────────────────────────────────

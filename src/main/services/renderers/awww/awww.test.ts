@@ -23,6 +23,7 @@ import {
   BACKEND_HELP,
   awwwEnvironments,
   awwwShown,
+  liveDaemons,
   processAlive,
   waitFor,
   writeFakeAwww,
@@ -185,11 +186,11 @@ const swaybgs = () => live('swaybg')
 /** Each screen a live backend of `program` draws, with what it shows. */
 const drawnBy = (program: 'swaybg' | 'linux-wallpaperengine') =>
   Object.fromEntries(
-    live(program).flatMap(({ args }) => {
-      if (program === 'swaybg') return [[args[1], args[3]]]
-      const bg = args[args.indexOf('--bg') + 1]
-      return args.flatMap((arg, index) => (args[index - 1] === '--screen-root' ? [[arg, bg]] : []))
-    }),
+    program === 'swaybg'
+      ? live(program).map(({ args }) => [args[1], args[3]])
+      : liveDaemons(env.bin).flatMap(({ screens }) =>
+          Object.entries(screens).map(([screen, { path: folder }]) => [screen, String(folder)]),
+        ),
   )
 
 /** What the app's awww daemon shows on each screen it has drawn: an image, or `-` once cleared. */
@@ -649,7 +650,8 @@ describe('awww', () => {
               ],
               pauseFailed: [],
             })
-            await waitFor(daemons, (left) => left.length === 0)
+            // The awww that runs already draws on
+            expect(awwwScreens()).toEqual({ [screen]: targetOf(3) })
             expect(await savedRows(s.app)).toContainEqual({
               screen,
               wallpaper_id: ITEMS[3].wallpaperId,

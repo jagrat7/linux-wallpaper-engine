@@ -95,7 +95,7 @@ export const WALLPAPER_ENGINE_BACKEND: Backend = {
   // Our fork, with off-screen previews, camera shake and the maker's fixes that
   // upstream Almamu/linux-wallpaperengine lacks. Its releases bundle their libraries
   packages: { release: 'jagrat7/lovely' },
-  // Every flag the renderer, the settings and the maker pass.
+  // Every flag the renderer, the settings and the maker pass, but the daemon's: `since` covers those.
   // Only the fork's builds list --headless and --frame-stream, so any other build
   // reads as unusable and Update downloads the fork's
   requires: {
@@ -131,7 +131,7 @@ export const WALLPAPER_ENGINE_BACKEND: Backend = {
     ],
     // The fork's release this version of the app was released with. The app's
     // release workflow refuses to ship while it is behind the fork's latest
-    since: '1.4.0',
+    since: '1.5.0',
   },
 }
 
