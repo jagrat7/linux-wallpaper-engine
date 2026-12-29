@@ -1,6 +1,6 @@
 # 10. swaybg draws still images, one process per screen
 
-Status: accepted, 2026-11-30. Builds on ADRs 0002, 0008 and 0009; checks its program as ADR 0014 says. Issues: JAG-73, JAG-227.
+Status: replaced by ADR 0020, 2026-12-29. Accepted, 2026-11-30. Builds on ADRs 0002, 0008 and 0009; checks its program as ADR 0014 says. Issues: JAG-73, JAG-227.
 
 ## Context
 

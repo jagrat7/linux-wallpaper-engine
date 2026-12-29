@@ -30,7 +30,7 @@ export default defineConfig({
   ],
   build: { outDir: '.vite/renderer/main_window' },
   server: {
-    watch: { ignored: ['**/.vite/**', '**/release/**'] },
+    watch: { ignored: ['**/.vite/**', '**/release/**', '**/engine/**'] },
     // Browser tabs reach the dev backend in Electron main (src/main/development/gateway.ts)
     proxy: { '/api': { target: `http://127.0.0.1:${devBackendPort(process.env)}`, ws: true } },
   },
@@ -48,6 +48,7 @@ export default defineConfig({
       'e2e/**',
       'bombadil/**',
       'dev/re/out/**',
+      'engine/**',
     ],
     // Logs of passing tests stay quiet; a failing test still prints its own (docs/testing.md)
     silent: 'passed-only',
@@ -74,6 +75,7 @@ export default defineConfig({
       'node_modules/**',
       'out/**',
       'release/**',
+      'engine/**',
       'coverage/**',
       'demo-video/**',
       'public/**',
@@ -120,6 +122,7 @@ export default defineConfig({
       'node_modules/**',
       'out/**',
       'release/**',
+      'engine/**',
       'coverage/**',
       'demo-video/**',
       'public/**',

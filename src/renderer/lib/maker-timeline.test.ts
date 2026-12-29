@@ -249,7 +249,7 @@ it('checks only the keys a property brings when it moves to a shorter clock', ()
   expect(fitsClock(at(document, 'origin.0'), short)).toBe(false)
 })
 
-it('gates brightness on renderer support and offers active Cursor Ripple values on both versions', () => {
+it('offers brightness, and the active values of Cursor Ripple', () => {
   const image = scene.layers[0]
   if (image.kind !== 'image') throw new Error('expected image')
   const layer = {
@@ -257,14 +257,13 @@ it('gates brightness on renderer support and offers active Cursor Ripple values 
     brightness: 1.4,
     effects: [{ ...image.effects[0], effect: 'cursorripple' }],
   }
-  const old = channels(layer)
-  expect(old.some((c) => c.field === 'brightness.0')).toBe(false)
-  expect(channels(layer).find((c) => c.field === 'brightness.0')).toMatchObject({
+  const offered = channels(layer)
+  expect(offered.find((c) => c.field === 'brightness.0')).toMatchObject({
     base: 1.4,
     min: 0,
     step: 0.01,
   })
-  expect(old.filter((c) => c.effect === 18).map((c) => c.field)).toEqual([
+  expect(offered.filter((c) => c.effect === 18).map((c) => c.field)).toEqual([
     'ripplescale.0',
     'ripplespeed.0',
     'rippledecay.0',
