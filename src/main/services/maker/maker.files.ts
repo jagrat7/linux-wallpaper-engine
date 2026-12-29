@@ -53,3 +53,10 @@ export function toRgba(image: Electron.NativeImage): Uint8Array {
   }
   return pixels
 }
+
+/** The first `count` channels of RGBA pixels. */
+export const channels = (rgba: Uint8Array, count: number) =>
+  Uint8Array.from(
+    { length: (rgba.length / 4) * count },
+    (_, place) => rgba[Math.floor(place / count) * 4 + (place % count)],
+  )

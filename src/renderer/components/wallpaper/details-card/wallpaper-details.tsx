@@ -7,6 +7,7 @@ import { LoadingButton } from '@/components/loading-button'
 import { rpcMutation } from '@/lib/rpc'
 import { ApplyButton } from '../apply-button'
 import { WallpaperDetailsShell } from './wallpaper-details-shell'
+import { QuickEffectsButton } from './quick-effects-button'
 import { CompatibilitySection } from './compatibility-section'
 import { wallpaperKey } from '@wallpaperx/wallpaper-key'
 import { ErrorMessage } from '@/components/error-message'
@@ -119,6 +120,7 @@ export function WallpaperDetails({
               Edit a copy in Create
             </LoadingButton>
           )}
+          <QuickEffectsButton key={wallpaper.path} wallpaper={wallpaper} />
           <ErrorMessage
             message={error}
             setMessage={dismissError}

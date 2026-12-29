@@ -12,6 +12,8 @@ import {
   firstPose,
   keyed,
   canLeaveCanvas,
+  layerBox,
+  layerCovers,
   layerKind,
   layerLocked,
   moveLayer,
@@ -33,10 +35,14 @@ interface PositionPaneProps {
  */
 export function PositionPane({ document, layer, change }: PositionPaneProps) {
   const [linked, setLinked] = useState(true)
-  if (!layer || layer.kind === 'sound') {
+  if (!layer || layer.kind === 'sound' || layerCovers(layer)) {
     return (
       <p className="text-muted-foreground px-4 py-6 text-center text-xs">
-        {layer ? 'A sound has no place on the canvas' : 'Pick a layer to place it'}
+        {!layer
+          ? 'Pick a layer to place it'
+          : layer.kind === 'sound'
+            ? 'A sound has no place on the canvas'
+            : 'Covers everything below it'}
       </p>
     )
   }

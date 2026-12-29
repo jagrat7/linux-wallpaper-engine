@@ -223,7 +223,8 @@ export function useMakerEditor(project: MakerProject) {
     }
     setSteps({ undo: history.current.past.length, redo: history.current.future.length })
     setRemoved(null)
-    show(target)
+    // An effect's definition goes with its files, which are not undone
+    show({ ...target, effects: current.effects })
   }
 
   // The app window stays open until the newest edit is saved, then closes; when the save fails it
@@ -259,9 +260,13 @@ export function useMakerEditor(project: MakerProject) {
     return () => controller.abort()
   }, [])
 
-  /** Takes a document the service wrote itself, such as after it added a picture. */
+  /**
+   * Takes a document the service wrote itself, such as after it added a picture. What only changed
+   * the project's own effects is no undo step.
+   */
   const replace = (next: MakerDocument) => {
-    record(latest.current)
+    const layers = JSON.stringify(next.layers) !== JSON.stringify(latest.current.layers)
+    if (layers) record(latest.current)
     // The notice's Undo would now undo this instead of the removal it names
     setRemoved(null)
     latest.current = next

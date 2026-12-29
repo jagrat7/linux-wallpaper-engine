@@ -14,7 +14,7 @@ import {
   MAKER_PARTICLE_OPTIONS,
   addAnimation,
   addBone,
-  addCompositionLayer,
+  addEffectLayer,
   addEffect,
   addGroupLayer,
   addParticleLayer,
@@ -26,6 +26,7 @@ import {
   isAngleProperty,
   isLayerShown,
   layerAt,
+  layerKind,
   canHaveBones,
   canvasToPicture,
   layerBox,
@@ -64,6 +65,7 @@ import {
   type PictureLayer,
   directionOnBox,
 } from './maker'
+import { channels } from './maker-timeline'
 
 type Turn = { tiltX: number; tiltY: number; rotation: number }
 
@@ -212,17 +214,12 @@ describe('rows under a layer', () => {
 })
 
 describe('what the editor offers', () => {
-  it('offers every effect the renderer draws with picture inputs, leaving out only Refraction', () => {
+  it('offers every shipped effect, now that the renderer draws them all', () => {
     const offered = MAKER_EFFECT_GROUPS.flatMap(({ effects }) => effects.map(({ id }) => id))
-    expect(offered.toSorted()).toEqual(
-      MAKER_EFFECTS.filter(({ id, support }) => support !== 'broken' || id === 'blendgradient')
-        .map(({ id }) => id)
-        .filter((id) => id !== 'refraction')
-        .toSorted(),
-    )
+    expect(offered.toSorted()).toEqual(MAKER_EFFECTS.map(({ id }) => id).toSorted())
     const reflection = MAKER_EFFECTS.find(({ id }) => id === 'reflection')
     expect(reflection && makerEffectSummary(reflection)).toBe(
-      'Adds a reflection effect to the image. Draw a mask to define where the reflection should appear.',
+      'Adds a reflection effect to the image. Uses a painted mask to define where the reflection should appear.',
     )
     expect(MAKER_PARTICLE_OPTIONS.every(({ support }) => support !== 'broken')).toBe(true)
   })
@@ -715,7 +712,7 @@ describe('groups', () => {
   })
 
   it('lets a composition layer hold layers and move them, as a group does', () => {
-    const composed = addCompositionLayer(structuredClone(picture))
+    const composed = addEffectLayer(structuredClone(picture), 'composition')
     const [member, composition] = composed.layers.map(({ id }) => id)
     const held = setLayerGroup(composed, member, composition)
     const moved = moveLayer(held, composition, [1060, 640])
@@ -949,5 +946,22 @@ describe('picking a sound', () => {
   it('turns away a file that is not audio, or is empty, before reading it', async () => {
     await expect(pickSound(new File(['x'], 'notes.txt'))).rejects.toThrow('MP3, OGG or WAV')
     await expect(pickSound(new File([], 'rain.mp3'))).rejects.toThrow('empty')
+  })
+})
+
+describe('layers that cover everything', () => {
+  const covered = addEffectLayer(structuredClone(picture), 'screen')
+  const layer = covered.layers.at(-1)
+  if (layer?.kind !== 'image') throw new Error('expected a layer for effects')
+
+  it('stay in place and let clicks through to the layers below', () => {
+    expect(moveLayer(covered, layer.id, [0, 0])).toBe(covered)
+    expect(layerAt(covered, 320, 180, null)?.id).not.toBe(layer.id)
+    expect(layerKind(layer)).toBe('screen')
+  })
+
+  it('animate their look and effects, but have no place to animate', () => {
+    const properties = new Set(channels(layer, true).map(({ property }) => property))
+    expect([...properties]).toEqual(['alpha', 'brightness', 'color', 'visible'])
   })
 })

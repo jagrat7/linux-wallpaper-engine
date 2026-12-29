@@ -5,8 +5,10 @@ import {
   Image as ImageIcon,
   Layers,
   Lightbulb,
+  MonitorCog,
   Music,
   Package,
+  Scan,
   Sparkles,
   Square,
   Type,
@@ -26,4 +28,6 @@ export const LAYER_ICONS = {
   path: Spline,
   composition: Layers,
   kept: Package,
+  screen: MonitorCog,
+  canvas: Scan,
 } as const satisfies Record<NewLayerKind, unknown>

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { existsSync, rmSync } from 'node:fs'
 import * as fs from 'node:fs/promises'
 import * as os from 'node:os'
@@ -13,11 +14,15 @@ import {
   MAKER_FRAME_HEADER_BYTES,
   MAKER_LIGHT_DEFAULTS,
   MAKER_LIGHT_SHAPES,
+  MAKER_MODELS,
   MAKER_POINTER_SAMPLE_BYTES,
   MAKER_PREVIEW_FPS,
   MAKER_PREVIEW_SIDE,
   MAKER_ZOOMED_PREVIEW_SIDE,
+  MAKER_MASK_DIR,
   MAKER_PARTICLE_PRESETS,
+  MAKER_PICTURE_MATERIAL,
+  MAKER_SURFACE_MAPS,
   MAKER_TEXT_PADDING,
   MAKER_PARTICLE_VALUES,
   MAKER_PROJECT_PREFIX,
@@ -32,10 +37,13 @@ import {
   makerRig,
   nextMakerId,
   MakerDocument,
+  MakerDraft,
   MakerProjectId,
   type MakerBinding,
+  type MakerEffectFile,
   type MakerEffectInstance,
   type MakerLayer,
+  type MakerModelName,
   type MakerProject,
   type MakerRig,
   type MakerSceneSettings,
@@ -84,6 +92,7 @@ import {
 } from './maker-particles'
 import { writeMdl } from './mdl-writer'
 import { skeletonFile, skeletonModel, skeletonRig } from './skeleton'
+import { joinChannels } from './tex'
 
 // ── Scene generation (pure) ────────────────────────────────────────────────
 //
@@ -105,8 +114,17 @@ export interface MakerCopy {
   particle?: { folder: string; perspective: boolean }
 }
 
+/** A picture's surface map, put together from the masks of its channels (`MAKER_SURFACE_MAPS`). */
+export interface MakerSurface {
+  /** The texture to write, by its stem under materials/. */
+  to: string
+  /** The texture each channel is read from, if it has one. */
+  channels: Array<string | null>
+}
+
 export interface MakerBuild {
   files: MakerFile[]
+  surfaces: MakerSurface[]
   copies: MakerCopy[]
   /** How a particle system's own pictures are cut into frames. */
   sheets: ParticleSheetFile[]
@@ -306,13 +324,32 @@ function finishAnimations(
   }
 }
 
+/**
+ * Gives effect passes whose id is taken another. A pass takes the ids after its effect's, and an
+ * effect that was given more passes since would run into the next one's.
+ */
+function separatePasses(objects: Record<string, unknown>[]) {
+  const effects = objects.flatMap(
+    (object) => (object.effects ?? []) as { id: number; passes: { id: number }[] }[],
+  )
+  const used = new Set([...objects, ...effects].map(({ id }) => Number(id)))
+  let free =
+    Math.max(0, ...used, ...effects.flatMap(({ passes }) => passes.map(({ id }) => id))) + 1
+  for (const pass of effects.flatMap(({ passes }) => passes)) {
+    if (used.has(pass.id)) pass.id = free++
+    used.add(pass.id)
+  }
+  return objects
+}
+
 function effectObject(
   instance: MakerEffectInstance,
+  own: MakerDocument['effects'],
   known: ReadonlySet<string>,
   timing: MakerTiming,
   frame?: MakerPlayhead,
 ) {
-  const definition = findMakerEffect(instance.effect)
+  const definition = findMakerEffect(instance.effect, own)
   if (!definition) {
     if (!instance.file) return null
     const visible = bound(instance.visible, instance.bindings?.visible, known)
@@ -422,16 +459,20 @@ const animationLayers = (rig?: MakerRig) =>
       }
     : {}
 
+/** Wallpaper Engine's post-processing layer and its full composition layer. */
+const COVER_MODELS = { screen: 'fullscreenlayer', canvas: 'projectlayer' }
+
 function layerObject(
   layer: MakerLayer,
   known: ReadonlySet<string>,
   groups: ReadonlyMap<number, MakerLayer>,
-  height: number,
+  canvas: Pick<MakerDocument, 'width' | 'height' | 'effects'>,
   timing: MakerTiming,
   frame?: MakerPlayhead,
   modelStem?: string,
   native = false,
 ): Record<string, unknown> | null {
+  const { height } = canvas
   // The editor leaves out fields at their defaults; a hidden or bound `visible` is not one. A
   // layer hidden in the editor stays hidden whichever dropdown choice is picked
   const shownWhen = layer.bindings?.visible
@@ -468,7 +509,7 @@ function layerObject(
   }
 
   const effects = makerLayerEffects(layer).flatMap(
-    (instance) => effectObject(instance, known, timing, frame) ?? [],
+    (instance) => effectObject(instance, canvas.effects, known, timing, frame) ?? [],
   )
 
   if ('tracks' in layer) {
@@ -497,8 +538,15 @@ function layerObject(
       ...(effects.length > 0 && { effects }),
       image:
         layer.model ??
-        (isMakerComposition(layer) ? 'models/util/composelayer.json' : `models/${modelStem}.json`),
+        (isMakerComposition(layer)
+          ? `models/util/${layer.covers ? COVER_MODELS[layer.covers] : 'composelayer'}.json`
+          : `models/${modelStem}.json`),
       size: vector(layer.size[0], layer.size[1]),
+      ...(layer.covers && {
+        origin: vector(canvas.width / 2, canvas.height / 2, 0),
+        size: vector(canvas.width, canvas.height),
+        parallaxDepth: vector(0, 0),
+      }),
     }
     animate(image, layer, 'alpha', 1, timing, frame)
     animate(image, layer, 'brightness', 1, timing, frame)
@@ -810,6 +858,66 @@ function propertyEntry(property: MakerUserProperty, index: number) {
   }
 }
 
+/** A picture's material, with the surface map it reads if it has one. */
+function pictureMaterial(
+  { flag, animated, material }: Extract<MakerLayer, { kind: 'image' }>,
+  texture: string,
+): { json: unknown; surface?: MakerSurface } {
+  const base = {
+    blending: material?.blending ?? 'translucent',
+    cullmode: 'nocull',
+    depthtest: 'disabled',
+    depthwrite: 'disabled',
+  }
+  if (flag) {
+    const pass = {
+      ...base,
+      shader: 'flag',
+      textures: [texture, 'flag/flag_normal', 'flag/cloth'],
+      combos: { TINT: 0 },
+      constantshadervalues: { Speed: flag.speed, Strength: flag.strength },
+    }
+    return { json: { passes: [pass] } }
+  }
+  const settings = { values: material?.values ?? {} }
+  const combos: Record<string, number> = animated ? { SPRITESHEET: 1 } : {}
+  const values: Record<string, MakerValue> = {}
+  const textures: Array<string | null> = [texture]
+  const channels: Array<string | null> = MAKER_SURFACE_MAPS.map(() => null)
+  for (const property of MAKER_PICTURE_MATERIAL) {
+    const { key } = property
+    const active = isMakerPropertyActive(settings, { properties: MAKER_PICTURE_MATERIAL }, property)
+    const value = settings.values[key]
+    if (!active || value === undefined || value === '') continue
+    if (property.target === 'combo') combos[key] = Number(value)
+    else if (property.control !== 'texture') {
+      values[key] = property.control === 'color' ? unitColor(String(value)) : value
+    } else {
+      const channel = MAKER_SURFACE_MAPS.findIndex((map) => key === `${map}_map`)
+      if (channel < 0) textures[property.slot] = String(value)
+      else channels[channel] = String(value)
+      if (property.combo) combos[property.combo] = 1
+    }
+  }
+  const surface = channels.some((channel) => channel !== null) && {
+    // Named after what is in it, so painting a stroke makes a new one
+    to: `${MAKER_MASK_DIR}/surface_${createHash('sha1').update(channels.join(' ')).digest('hex')}`,
+    channels,
+  }
+  if (surface) {
+    textures[2] = surface.to
+    combos.PBRMASKS = 1
+  }
+  const pass = {
+    ...base,
+    shader: 'genericimage4',
+    textures: Array.from(textures, (slot) => slot ?? null),
+    combos,
+    ...(Object.keys(values).length > 0 && { constantshadervalues: values }),
+  }
+  return { json: { passes: [pass] }, ...(surface && { surface }) }
+}
+
 /**
  * Everything a scene project consists of besides its textures: project.json, scene.json, a
  * model and material per image layer, the maker's own document, and the list of effect and
@@ -821,7 +929,11 @@ export function buildProject(
   format: 'linux' | 'native' = 'linux',
   original?: MakerOriginal,
 ): MakerBuild {
-  const { files, copies, sheets, usesDepthShader, ...next } = generateProject(document, frame, format)
+  const { files, copies, sheets, surfaces, usesDepthShader, ...next } = generateProject(
+    document,
+    frame,
+    format,
+  )
   let { project, scene } = next
   if (document.source) {
     if (!original) throw new Error('The wallpaper this project was opened from is missing')
@@ -832,7 +944,7 @@ export function buildProject(
   }
   files.push({ path: 'project.json', data: makerJson(project) })
   if (!document.media) files.push({ path: 'scene.json', data: makerJson(scene) })
-  return { files, copies, sheets, usesDepthShader, opened: document.source !== undefined }
+  return { files, copies, sheets, surfaces, usesDepthShader, opened: document.source !== undefined }
 }
 
 // The Linux renderer plays a sound whatever its `visible` says, so one muted here is left out
@@ -871,61 +983,43 @@ function generateProject(
   const sheets: ParticleSheetFile[] = []
   const copies = new Map<string, MakerCopy>()
   const models = new Map<number, string>()
-  const materials = new Set<string>()
+  const surfaces = new Map<string, MakerSurface>()
+  // The material each texture's first layer wrote
+  const materials = new Map<string, string>()
 
   for (const layer of document.layers) {
     for (const instance of makerLayerEffects(layer)) {
-      for (const file of findMakerEffect(instance.effect)?.files ?? []) copies.set(file.to, file)
+      const effect = findMakerEffect(instance.effect, document.effects)
+      for (const file of effect?.files ?? []) copies.set(file.to, file)
     }
     if (layer.kind === 'image' && layer.texture !== undefined) {
       // Copies share the pixels but their bones and motions are edited independently.
       const shared = materials.has(layer.texture)
       const stem = shared ? `layers/${layer.id}/${layer.texture}` : layer.texture
       models.set(layer.id, stem)
-      materials.add(layer.texture)
+      const { json, surface } = pictureMaterial(layer, layer.texture)
+      if (surface) surfaces.set(surface.to, surface)
+      const material = makerJson(json)
+      // A copy with settings of its own needs a material of its own too
+      const own = shared && !layer.puppet && materials.get(layer.texture) !== material
+      const file = `materials/${own ? stem : layer.texture}.json`
+      if (!shared) materials.set(layer.texture, material)
       files.push({
         path: `models/${stem}.json`,
         data: makerJson({
           autosize: true,
-          material: `materials/${layer.texture}.json`,
+          material: file,
           ...(layer.puppet && { puppet: layer.puppet.model }),
           ...(layer.skeleton && { puppet: skeletonFile(stem) }),
         }),
       })
       if (layer.skeleton) {
-        const model = skeletonModel(layer.skeleton, layer.size, `materials/${layer.texture}.json`)
+        const model = skeletonModel(layer.skeleton, layer.size, file)
         files.push({ path: skeletonFile(stem), data: writeMdl(model) })
       }
       // A puppet keeps the material it came with, which adding it wrote
-      if (shared || layer.puppet) continue
-      files.push({
-        path: `materials/${layer.texture}.json`,
-        data: makerJson({
-          passes: [
-            {
-              blending: 'translucent',
-              cullmode: 'nocull',
-              depthtest: 'disabled',
-              depthwrite: 'disabled',
-              ...(layer.flag
-                ? {
-                    shader: 'flag',
-                    textures: [layer.texture, 'flag/flag_normal', 'flag/cloth'],
-                    combos: { TINT: 0 },
-                    constantshadervalues: {
-                      Speed: layer.flag.speed,
-                      Strength: layer.flag.strength,
-                    },
-                  }
-                : {
-                    shader: 'genericimage4',
-                    textures: [layer.texture],
-                    combos: layer.animated ? { SPRITESHEET: 1 } : {},
-                  }),
-            },
-          ],
-        }),
-      })
+      if ((shared && !own) || layer.puppet) continue
+      files.push({ path: file, data: material })
     }
     if (layer.kind === 'particle' && layer.system) {
       const written = particleSystemFiles({ ...layer, system: layer.system })
@@ -1004,23 +1098,25 @@ function generateProject(
       windstrength: 1,
       ...sceneOptions(document.scene, known),
     },
-    objects: document.layers.flatMap((layer) => {
-      const object = layerObject(
-        layer,
-        known,
-        groups,
-        document.height,
-        document.timing ?? DEFAULT_TIMING,
-        frame,
-        models.get(layer.id),
-        native,
-      )
-      if (!object) return []
-      applyPath(object, document, layer, frame, native)
-      if (layer.kind === 'particle' && layer.system && layer.links)
-        linkParticles(object, document, layer.links)
-      return [attachScripts(object, layer)]
-    }),
+    objects: separatePasses(
+      document.layers.flatMap((layer) => {
+        const object = layerObject(
+          layer,
+          known,
+          groups,
+          document,
+          document.timing ?? DEFAULT_TIMING,
+          frame,
+          models.get(layer.id),
+          native,
+        )
+        if (!object) return []
+        applyPath(object, document, layer, frame, native)
+        if (layer.kind === 'particle' && layer.system && layer.links)
+          linkParticles(object, document, layer.links)
+        return [attachScripts(object, layer)]
+      }),
+    ),
     version: 5,
   }
 
@@ -1034,6 +1130,7 @@ function generateProject(
     files,
     copies: [...copies.values()],
     sheets,
+    surfaces: [...surfaces.values()],
     usesDepthShader:
       !native && document.layers.some(({ kind }) => kind === 'model' || kind === 'particle'),
   }
@@ -1120,6 +1217,17 @@ export async function writeProject(
     if (entry.sheet || !sheets.has(entry.texture)) sheets.set(entry.texture, entry)
   }
   for (const entry of sheets.values()) await writeParticleSheet(projectDir, entry)
+  for (const { to, channels } of build.surfaces) {
+    const target = path.join(projectDir, `materials/${to}.tex`)
+    if (existsSync(target)) continue
+    const masks = await Promise.all(
+      channels.map(async (stem) =>
+        stem === null ? null : fs.readFile(path.join(projectDir, `materials/${stem}.tex`)),
+      ),
+    )
+    await fs.mkdir(path.dirname(target), { recursive: true })
+    await fs.writeFile(target, joinChannels(masks))
+  }
   if (!assetsDir) return
   if (build.usesDepthShader) await guardDepthShader(projectDir, assetsDir)
   for (const copy of build.copies) {
@@ -1485,10 +1593,11 @@ export function bindDocument(
       }
     }
   }
-  // The renderer reads a model once, so new bones start it again
+  // The renderer reads a model and its material once, so new bones or light start it again
   const skeletons = document.layers.flatMap((layer) =>
     layer.kind === 'image' && layer.skeleton ? [layer.skeleton] : [],
   )
+  const materials = files.filter((file) => file.path.startsWith('materials/'))
   // It reads particle files once too, and the points of the paths they use
   const systems = document.layers.flatMap((layer) =>
     layer.kind === 'particle' && layer.system
@@ -1499,7 +1608,7 @@ export function bindDocument(
   const objects = scene.objects.map(
     ({ path: _path, pathquality: _quality, ...object }: Record<string, unknown>) => object,
   )
-  const shape = makerJson([{ ...scene, objects }, project.general, skeletons, systems])
+  const shape = makerJson([{ ...scene, objects }, project.general, skeletons, materials, systems])
   Object.assign(project.general.properties, properties)
   return {
     shape,
@@ -1610,7 +1719,13 @@ export async function captureProject(
  * of projects, as a change inside a project would make it look newly added to the library. Folders
  * left by an app that was killed go.
  */
-async function writeLiveCopy(root: string, id: string, document: MakerDocument, test = false) {
+async function writeLiveCopy(
+  root: string,
+  id: string,
+  document: MakerDocument,
+  /** Effect files being edited, for a test of the document as it is applied. */
+  test?: readonly MakerEffectFile[],
+) {
   const copy = await newLiveCopy(root)
   try {
     const original = await readOriginal(path.join(root, id), document)
@@ -1628,6 +1743,10 @@ async function writeLiveCopy(root: string, id: string, document: MakerDocument, 
         if (name === MAKER_DOCUMENT_FILE) continue
         await fs.mkdir(path.dirname(path.join(copy, name)), { recursive: true })
         await fs.writeFile(path.join(copy, name), data)
+      }
+      for (const file of test) {
+        await fs.mkdir(path.dirname(path.join(copy, file.path)), { recursive: true })
+        await fs.writeFile(path.join(copy, file.path), file.text)
       }
       return { dir: copy, original }
     }
@@ -1708,7 +1827,7 @@ export function streamProject({
   const { exited, detail } = watchRenderer(proc)
   if (live || testSession || preset) void exited.then(() => removeLiveCopy(projectDir))
   if (testSession) {
-    const output: ScriptConsole = { errors: {}, logs: [], properties: {} }
+    const output: ScriptConsole = { errors: {}, logs: [], properties: {}, shaders: [] }
     scriptConsoles.set(testSession, output)
     let partial = ''
     proc.stderr?.setEncoding('utf8').on('data', (chunk: string) => {
@@ -1807,7 +1926,12 @@ export async function makerPreviewResponse(
   const url = new URL(request.url)
   const testSession = url.searchParams.get('test')
   if (url.searchParams.has('console')) {
-    const output = scriptConsoles.get(testSession ?? '') ?? { errors: {}, logs: [], properties: {} }
+    const output = scriptConsoles.get(testSession ?? '') ?? {
+      errors: {},
+      logs: [],
+      properties: {},
+      shaders: [],
+    }
     return Response.json(output, { headers })
   }
   if (url.searchParams.has('declarations')) {
@@ -1816,6 +1940,18 @@ export async function makerPreviewResponse(
     const file = '../ui/dist/monaco/autocomplete/lib.sceneScript.d.ts'
     const source = install && fs.readFile(path.join(install.assetsDir, file), 'utf8')
     return new Response((await source?.catch(() => null)) ?? '', { headers })
+  }
+  const model = url.searchParams.get('model')
+  if (model !== null) {
+    const { install } = await snapshot()
+    const name = Object.hasOwn(MAKER_MODELS, model) && MAKER_MODELS[model as MakerModelName]
+    const data =
+      install &&
+      name &&
+      (await fs.readFile(path.join(install.assetsDir, 'datasets', name)).catch(() => null))
+    return data
+      ? new Response(data, { headers })
+      : new Response('Wallpaper Engine has no such model', { status: 404, headers })
   }
   const test = request.method === 'POST' && url.searchParams.has('draft')
   if (!test && request.method === 'POST') {
@@ -1885,9 +2021,11 @@ export async function makerPreviewResponse(
   }
   if (test) {
     const draft: unknown = await request.json().catch(() => null)
-    if (!testSession || !Schema.is(MakerDocument)(draft))
+    if (!testSession || !Schema.is(MakerDraft)(draft))
       return new Response('Invalid test document', { status: 400, headers })
-    const copy = await writeLiveCopy(install.root, id, draft, true).catch(() => null)
+    const copy = await writeLiveCopy(install.root, id, draft.document, draft.files ?? []).catch(
+      () => null,
+    )
     if (!copy)
       return new Response('Could not prepare a temporary preview', { status: 500, headers })
     url.searchParams.delete('draft')
@@ -1895,7 +2033,7 @@ export async function makerPreviewResponse(
       streamProject({
         projectDir: copy.dir,
         assetsDir: install.assetsDir,
-        ...previewSize(draft.width, draft.height),
+        ...previewSize(draft.document.width, draft.document.height),
         fps: MAKER_PREVIEW_FPS,
         testSession,
         pointerSession: url.href,

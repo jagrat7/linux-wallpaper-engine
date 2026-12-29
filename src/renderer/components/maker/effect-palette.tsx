@@ -1,6 +1,12 @@
-import { useId, useRef, useState } from 'react'
-import { ArrowLeft, Search } from 'lucide-react'
+import { use, useId, useRef, useState } from 'react'
+import { ArrowLeft, CodeXml, Import, Plus, Search } from 'lucide-react'
 import type { MakerEffectDefinition } from '@wallpaperx/contracts/maker'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import { IconButton } from '@/components/ui/icon-button'
 import { IconTile } from '@/components/ui/icon-tile'
 import { Input } from '@/components/ui/input'
@@ -12,6 +18,7 @@ import {
   searchMakerEffects,
 } from '@/lib/maker'
 import { EffectIcon } from './effect-icons'
+import { OwnEffectsContext } from './own-effects'
 
 const tilesIn = (root: HTMLElement) => [
   ...root.querySelectorAll<HTMLElement>('[data-slot="icon-tile"]'),
@@ -64,9 +71,10 @@ export function EffectPalette({ onAdd, onClose }: EffectPaletteProps) {
   const [inSearch, setInSearch] = useState(true)
   const searching = query.trim() !== ''
   // A search shows its matches as one grid, best first; otherwise the catalog's groups
+  const { effects: own, open } = use(OwnEffectsContext)
   const groups = searching
-    ? [{ group: null, effects: searchMakerEffects(query) }]
-    : MAKER_EFFECT_GROUPS
+    ? [{ group: null, effects: searchMakerEffects(query, own) }]
+    : [{ group: 'This project', effects: own }, ...MAKER_EFFECT_GROUPS]
   const listed = groups.flatMap((group) => group.effects)
   const first = listed[0]
   // The match Enter adds; only a search picks one out
@@ -128,6 +136,21 @@ export function EffectPalette({ onAdd, onClose }: EffectPaletteProps) {
             className="h-8 pl-8"
           />
         </div>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <IconButton icon={Plus} size="sm" aria-label="Add your own effect" title="Your own" />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem onSelect={() => open('new')}>
+              <CodeXml />
+              Write a new effect…
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => open('import')}>
+              <Import />
+              Import effects…
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
       </div>
 
       <div

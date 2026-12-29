@@ -127,6 +127,8 @@ export const WALLPAPER_ENGINE_BACKEND: Backend = {
       '--check-model',
       'wraploop',
       'layer-keyframes',
+      'shader-errors',
+      'material-blending',
       'animation-events',
       'local-web',
       'particle-elements',

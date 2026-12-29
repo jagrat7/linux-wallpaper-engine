@@ -13,7 +13,7 @@ The full list from the December 2026 parity review: open items first, then partl
 | 3 | Scripts | [x] Scripts on layers, groups, sounds, particles, effects and the scene, with their settings, test runs, errors, logs and autocomplete; see [SceneScript](#scenescript) |
 | 4 | More text options (several lines, background, padding) | [x] Done in #281; styles on top of it; see [Text layout](#text-layout) for what is left |
 | 5 | Tint's Hue, Saturation, Color and Luminosity modes ignore the low-quality setting in HDR scenes | [ ] Open, skipped: neither the app nor the renderer has a quality setting to read yet |
-| 6 | Masks, or a second picture for effects that need one | [x] Picture inputs done in #229, which un-hides 8 effects. Refraction stays hidden. [x] Painting masks with a brush done; see [Painting masks](#painting-masks). |
+| 6 | Masks, or a second picture for effects that need one | [x] Picture inputs done in #229, which un-hides 8 effects. Refraction takes normal maps, stored as the RG88 its shader reads. [x] Painting masks with a brush done; see [Painting masks](#painting-masks). |
 | 7 | Rotate a layer, or change its opacity, tint, brightness or blend mode | [x] Done in #230, and tilting a picture (Tilt X, Tilt Y, Perspective) in #288, and rotating and tilting captions, solids, particles and groups in #297; both need renderer 1.4.0. See [Layer tilt](renderer-fork.md#layer-tilt). |
 | 8 | Mouse-driven effects (parallax, Cursor Ripple, X-Ray, Depth Parallax) never move in the preview | [x] Done in #224 |
 | 9 | Zoom the preview with the scroll wheel, and drag to pan | [x] Done in #225 |
@@ -33,6 +33,11 @@ The full list from the December 2026 parity review: open items first, then partl
 | 23 | Steam 3D and Workshop templates | [ ] Open. Create imports OBJ, FBX, scene.pkg, puppets and compiled models, though it does not clone Steam's 3D starter wizard or Workshop publishing flow. |
 | 24 | Render a project to a video file (File → Render Video) | [x] MP4, WebM, GIF, AVI or a PNG sequence at an exact frame rate; see [Rendering to video](#rendering-to-video) |
 | 25 | Open projects not made in Create | [x] A copy of an editor project or an installed Workshop scene opens as editable layers; see [Opened wallpapers](#opened-wallpapers) |
+| 26 | Whole-screen layers | [x] Post-processing and full composition layers; see [Whole-screen layers](#whole-screen-layers) |
+| 27 | Writing and importing effects | [x] An editor for an effect's shaders and materials, with its settings read from them; see [Effects of your own](#effects-of-your-own) |
+| 28 | Light, reflections and native blending on pictures | [x] For pictures with a material of their own; see [Picture materials](#picture-materials). [ ] Puppets keep the material they came with |
+| 29 | Quick Effects from the library | [x] 11 of the 12 presets; see [Quick effects and depth maps](#quick-effects-and-depth-maps). [ ] Reactive fog |
+| 30 | Generated depth maps | [x] With the model in the user's own install |
 | — | Scene gravity and wind | Left out on purpose; see [Decision: scene gravity and wind](#decision-scene-gravity-and-wind) |
 
 Fixes made along the way: layer Y positions now match the renderer (#240), and the app warns when the renderer on your PATH is too old (#246).
@@ -145,11 +150,55 @@ The brush also paints Wallpaper Engine's other three kinds (the catalog's `paint
 | --- | --- | --- | --- |
 | `flowmask` | Water Flow, Fire, Shake's direction | RG88 | `0.5 − 0.5 × strength × direction` in red (right) and green (down); 127 is still |
 | `rgbmask` | Blend and Blend Gradient's blend textures | RGBA8888 | The picked colour |
-| `depth` | Depth Parallax | R8 | The amount, on black |
+| `depth` | Depth Parallax, Depth Shimmer | R8 | The amount, on black |
 
-A flow stroke moves the picture the way the brush goes. Fixed, Spin, Spread and Pinch follow the same shader and the stroke function in `wallpaperui.exe` (`0x1402a6ea0`), which also turns the direction over the last 20 texels. Two things differ: Erase is ours, as Wallpaper Engine paints with a strength of 0 instead, and a stroke that crosses itself stops at its opacity. Depth maps can't be generated: that needs Wallpaper Engine's Editor Extensions DLC.
+A flow stroke moves the picture the way the brush goes. Fixed, Spin, Spread and Pinch follow the same shader and the stroke function in `wallpaperui.exe` (`0x1402a6ea0`), which also turns the direction over the last 20 texels. Two things differ: Erase is ours, as Wallpaper Engine paints with a strength of 0 instead, and a stroke that crosses itself stops at its opacity. Depth maps can also be made from the picture; see [Quick effects and depth maps](#quick-effects-and-depth-maps).
 
 Isolate Effect is left out because Wallpaper Engine 2.8.52 doesn't have it either: its button is commented out of the brush panel's template, and `togglePaintIsolateEffect` only logs the effect list.
+
+## Whole-screen layers
+
+**Post-processing** and **Full composition** cover everything, so their effects apply to all that is drawn below them. They are image objects of `models/util/fullscreenlayer.json` and `models/util/projectlayer.json`, and picture layers with `covers` in the document. The first follows the screen, whatever part of the canvas it shows, and the second the canvas, which painted masks need. Both are written at the canvas's centre and size with a parallax depth of `0 0`, like the 59 of them in the installed Workshop scenes. They can't be moved, take no clicks on the canvas, and hold no layers.
+
+## Effects of your own
+
+**Add effect → + → Write a new effect** starts from a copy of Wallpaper Engine's `_empty`, as its own editor does. **Edit a copy** on a shipped effect starts from that one. The editor holds the effect's `effect.json`, materials, shaders and includes. **Test** plays the wallpaper with the edited files from a temporary copy, and shader errors are marked at their lines. That needs a renderer that lists `shader-errors`.
+
+`src/main/utils/effect-source.ts` reads what the shaders declare: uniforms with an annotation and `// [COMBO]` lines, the `#if`s they are in, and what a sampler is painted with. `scripts/maker-catalog.ts` uses the same reader for the shipped effects, so both get the same settings, which can be keyed, scripted and exposed. The definitions are kept in the document's `effects`.
+
+**Import effects** lists the effects in the Workshop items Steam has downloaded, or in any folder, and copies one with the materials, shaders, includes and textures that come with it. Those get names of their own in the project, under `workshop/<item>/<name>/` or `effects/<name>/`, so no import writes over another or over an edited one. No asset item was installed to try this on; the layout is that of the effects inside installed scenes.
+
+## Picture materials
+
+**Material** on a picture sets the shader pictures are drawn with (`assets/shaders/genericimage4.frag`): lighting, reflection, a normal map, roughness, metal, specular tint, and glow. Wallpaper Engine packs the metal, roughness, reflection and glow maps in the channels of one texture. Create takes a painted or picked mask for each and puts them together when it saves (`joinChannels` in `src/main/utils/tex.ts`). A reflection needs a normal map to show, as in the shader.
+
+**Blending** is the material's own `blending`, a blend state of the graphics card, and not the layer's blend mode. This is where 2.9 added subtractive, modulate 2×, negative tint, inverse multiply and modulated additive: they are not in `common_blending.h`, but in the table of material modes in `wallpaper64.exe` 2.9.74 (`0x1405de250`). The function at `0x140328ac0` makes the states, which the renderer copies:
+
+| Mode | Source | Below | Operation |
+| --- | --- | --- | --- |
+| `screen` | 1 | 1 − source | add |
+| `multiply` | below | 1 − source alpha | add |
+| `subtractive` | source alpha | 1 | below − source |
+| `exclusion` | 1 − below | 1 − source | add |
+| `lighten`, `darken` | 1 | 1 | largest, smallest |
+| `modulate2x` | below | source | add |
+| `negativetint` | 1 − below | 1 − source alpha | add |
+| `inversemultiply` | 0 | 1 − source | add |
+| `modulatedadditive` | below | 1 | add |
+
+They leave the alpha as it is, and need a renderer that lists `material-blending`.
+
+## Quick effects and depth maps
+
+A PNG or JPEG in the library has a **Quick effects** button. It makes a project beside the picture and shows Wallpaper Engine 2.9's presets (`assets/quickeffects/quickeffects.json`) next to a live preview, each with its own settings and ranges. **Continue in Create** opens the result as ordinary layers and effects. The button goes once a project holds anything the presets did not put there, as they make its layers anew. Settings a user property can drive are also in the wallpaper's own settings; particle settings are only in the dialog.
+
+What differs from Wallpaper Engine:
+
+- Reactive fog is missing. It is a fluid simulation run by a script on a mesh made from the depth map.
+- Cloud motion moves the sky with the effect of that name. Wallpaper Engine cuts the sky out, fills in what was in front of it with a third model, and scrolls that.
+- Snow and rain fall in front of the picture. Wallpaper Engine collides them with a mesh made from the depth map, and tilts the rain.
+
+Depth, water and sky are worked out on the user's computer with the models in Wallpaper Engine's `assets/datasets` (Depth Anything V2 Small and EfficientViT on ADE20K), run by `onnxruntime-web` in a worker. Nothing is downloaded or sent. The runtime adds a 15 MB WebAssembly file to the app. A depth map takes about 3 seconds and 500 MB of memory, which is freed after. How Wallpaper Engine smooths and grows its maps was not read from its binary; Create grows what is near by 0.5% of the longer side.
 
 ## 3D models and puppets
 
@@ -163,7 +212,7 @@ Isolate Effect is left out because Wallpaper Engine 2.8.52 doesn't have it eithe
 - IK (`FUN_14026d9b0`): FABRIK in ten rounds. A controller of kind 0 is the target, one of kind 1 the side the joints bend to, and the last bone takes the target's angle.
 - `blendin`, `blendout` and `blendtime` (`FUN_140268950`): linear, over at most half the clip. A clip that repeats fades in once, but out at every end.
 
-**Lights are layers** of a kind of their own: scene.json's `lpoint`, `lspot`, `ldirectional` and `ltube`, with a colour, a strength, a reach and what each shape has besides. `general.lightconfig` counts them, as Wallpaper Engine picks its shaders by it. They light 3D models only: a picture takes light in Wallpaper Engine when its material turns `LIGHTING` on, which Create doesn't offer. Shadows, volumetric light and light cookies are left out.
+**Lights are layers** of a kind of their own: scene.json's `lpoint`, `lspot`, `ldirectional` and `ltube`, with a colour, a strength, a reach and what each shape has besides. `general.lightconfig` counts them, as Wallpaper Engine picks its shaders by it. They light 3D models, and pictures whose material turns `LIGHTING` on; see [Picture materials](#picture-materials). Shadows, volumetric light and light cookies are left out.
 
 **OBJ and FBX files become 3D models** (`src/main/utils/model-scene.ts`). three.js reads them, and `src/main/utils/mdl-writer.ts` writes the `.mdl`: version 19 for one that stands still, which every version of the renderer draws, and 23 for one with bones. An FBX brings its bones and animations, sampled 30 times a second. Each material gets its picture (PNG, JPEG or TGA, beside the file or inside it) or its plain colour. three.js 0.183 misreads turns whose X, Y and Z have different keys, which is how Blender writes them, so `src/main/utils/fbx-keys.ts` evens them out first.
 

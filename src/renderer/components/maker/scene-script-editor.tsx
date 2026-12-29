@@ -1,19 +1,10 @@
 import { useState } from 'react'
 import { useAtomValue } from '@effect/atom-react'
 import { CodeXml } from 'lucide-react'
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogTrigger } from '@/components/ui/dialog'
 import { dataOf, rpcQuery } from '@/lib/rpc'
+import { ConfirmDiscard } from './confirm-discard'
 import { ScriptPanel, type ScriptEditorProps } from './script-panel'
 import { scriptTargets, type ScriptValues } from './scene-scripts'
 
@@ -23,7 +14,12 @@ export function SceneScriptEditor(props: ScriptEditorProps) {
   const [drafts, setDrafts] = useState<Record<string, string>>({})
   const [picks, setPicks] = useState<Record<string, ScriptValues>>({})
   const canDrawParticles = useAtomValue(rpcQuery('maker.snapshot'), dataOf)?.canDrawParticles
-  const targets = scriptTargets(props.document.layers, props.document.scene, canDrawParticles)
+  const targets = scriptTargets(
+    props.document.layers,
+    props.document.scene,
+    props.document.effects,
+    canDrawParticles,
+  )
   const count = targets.filter((target) => target.source).length
   const dirty = targets.some(
     ({ id, source, values }) =>
@@ -64,20 +60,15 @@ export function SceneScriptEditor(props: ScriptEditorProps) {
           />
         )}
       </Dialog>
-      <AlertDialog open={discarding} onOpenChange={setDiscarding}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Discard script changes?</AlertDialogTitle>
-            <AlertDialogDescription>
-              The scripts you edited have not been saved to the project.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Keep editing</AlertDialogCancel>
-            <AlertDialogAction onClick={() => show(false)}>Discard</AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <ConfirmDiscard
+        open={discarding}
+        title="Discard script changes?"
+        onCancel={() => setDiscarding(false)}
+        onDiscard={() => {
+          setDiscarding(false)
+          show(false)
+        }}
+      />
     </>
   )
 }

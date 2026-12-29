@@ -33,6 +33,7 @@ import {
   type MakerEffectProperty,
   type MakerLayer,
   type MakerLayerKind,
+  type MakerPictureMaterial,
   type MakerImageInput,
   type MakerSceneSettings,
   type MakerUserProperty,
@@ -194,12 +195,15 @@ export const changeLayer = (
   layers: document.layers.map((layer) => (layer.id === id ? change(layer) : layer)),
 })
 
-/** What the Add menu makes: a kind of layer, or a composition layer. */
-export type NewLayerKind = MakerLayerKind | 'composition'
+/** A layer that only holds effects, for the layers in it or all those below it. */
+export type EffectLayerKind = 'composition' | 'screen' | 'canvas'
 
-/** What a layer was added as: its kind, or a composition layer for a picture without one. */
+/** What the Add menu makes: a kind of layer, or one for effects. */
+export type NewLayerKind = MakerLayerKind | EffectLayerKind
+
+/** What a layer was added as: its kind, or a layer for effects for a picture without one. */
 export const layerKind = (layer: MakerLayer): NewLayerKind =>
-  isMakerComposition(layer) ? 'composition' : layer.kind
+  layer.kind === 'image' && isMakerComposition(layer) ? (layer.covers ?? 'composition') : layer.kind
 
 /** The group a layer is in, if it is in one. In an opened wallpaper it can be any other layer. */
 export const layerGroup = (layer: MakerLayer): number | undefined => layer.parent
@@ -461,20 +465,30 @@ export const addLightLayer = (document: MakerDocument): MakerDocument => ({
   ],
 })
 
-/** A new empty composition layer on the canvas's centre, at the top of the list. */
-export const addCompositionLayer = (document: MakerDocument): MakerDocument => ({
+const EFFECT_LAYER_NAMES = {
+  composition: 'Composition',
+  screen: 'Post-processing',
+  canvas: 'Full composition',
+} satisfies Record<EffectLayerKind, string>
+
+/**
+ * A new layer for effects at the top of the list: an empty composition layer on the canvas's
+ * centre, or one that covers the screen or the whole canvas.
+ */
+export const addEffectLayer = (document: MakerDocument, kind: EffectLayerKind): MakerDocument => ({
   ...document,
   layers: [
     ...document.layers,
     {
       kind: 'image',
       id: nextMakerId(document),
-      name: 'Composition',
+      name: EFFECT_LAYER_NAMES[kind],
       visible: true,
       origin: [document.width / 2, document.height / 2],
-      size: [512, 512],
+      size: kind === 'composition' ? [512, 512] : [document.width, document.height],
       scale: [1, 1],
       effects: [],
+      ...(kind !== 'composition' && { covers: kind }),
     },
   ],
 })
@@ -725,13 +739,14 @@ interface Owner<S extends MakerSceneSettings> {
 }
 
 const effectOwner = (
+  { effects }: MakerDocument,
   layerId: number,
   instance: MakerEffectInstance,
 ): Owner<MakerEffectInstance> => ({
   settings: instance,
   change: (document, update) => changeEffect(document, layerId, instance.id, update),
   name: instance.effect,
-  title: effectName(instance),
+  title: effectName(instance, effects),
 })
 
 const sceneOwner = (document: MakerDocument, section: string): Owner<MakerSceneSettings> => ({
@@ -754,11 +769,14 @@ function setValue<S extends MakerSceneSettings>(
   property: MakerEffectProperty,
   value: MakerValue,
 ): MakerDocument {
-  const rest = without(owner.settings.values, property.key)
-  const next = owner.change(document, (settings) => ({
-    ...settings,
-    values: value === property.default ? rest : { ...rest, [property.key]: value },
-  }))
+  // From the values as they are by now: a depth map is set seconds after it was asked for
+  const next = owner.change(document, (settings) => {
+    const rest = without(settings.values, property.key)
+    return {
+      ...settings,
+      values: value === property.default ? rest : { ...rest, [property.key]: value },
+    }
+  })
   const bound = owner.settings.bindings?.[property.key]
   return bound ? setUserValue(next, makerBindingName(bound), propertyValue(value)) : next
 }
@@ -786,7 +804,10 @@ function toggleOwnerBinding<S extends MakerSceneSettings>(
 
   const name = freeName(
     document,
-    `${owner.name}_${property.key}`.toLowerCase().replace(/[^a-z0-9_]+/g, '_'),
+    `${owner.name}_${property.key}`
+      .toLowerCase()
+      .replace(/[^a-z0-9_]+/g, '_')
+      .replace(/^\d/, '_$&'),
   )
 
   const userProperty: MakerUserProperty = {
@@ -811,7 +832,46 @@ export const setEffectValue = (
   instance: MakerEffectInstance,
   property: MakerEffectProperty,
   value: MakerValue,
-): MakerDocument => setValue(document, effectOwner(layerId, instance), property, value)
+): MakerDocument => setValue(document, effectOwner(document, layerId, instance), property, value)
+
+/** Whether a picture's own material can be set: a model file brings its own, as does a flag. */
+export const hasMaterial = (layer: MakerLayer): layer is PictureLayer =>
+  layer.kind === 'image' && layer.texture !== undefined && !layer.puppet && !layer.flag
+
+const changeMaterial = (
+  document: MakerDocument,
+  layerId: number,
+  change: (material: MakerPictureMaterial) => MakerPictureMaterial,
+): MakerDocument =>
+  changeLayer(document, layerId, (layer) => {
+    if (!hasMaterial(layer)) return layer
+    const material = change(layer.material ?? { values: {} })
+    const plain = Object.keys(material.values).length === 0 && !material.blending
+    return { ...layer, material: plain ? undefined : material }
+  })
+
+/** Sets a value of a picture's own material, keeping only changes from the default. */
+export const setMaterialValue = (
+  document: MakerDocument,
+  layerId: number,
+  { key, default: initial }: MakerEffectProperty,
+  value: MakerValue,
+): MakerDocument =>
+  changeMaterial(document, layerId, (material) => {
+    const rest = without(material.values, key) ?? {}
+    return { ...material, values: value === initial ? rest : { ...rest, [key]: value } }
+  })
+
+/** Sets how a picture goes over what is below it. */
+export const setMaterialBlending = (
+  document: MakerDocument,
+  layerId: number,
+  blending: MakerPictureMaterial['blending'],
+): MakerDocument =>
+  changeMaterial(document, layerId, (material) => ({
+    ...material,
+    blending: blending === 'translucent' ? undefined : blending,
+  }))
 
 // Scene options the renderer reads only as plain numbers, so a user property cannot drive them
 const UNBINDABLE = new Set([
@@ -833,7 +893,7 @@ export const toggleBinding = (
   layerId: number,
   instance: MakerEffectInstance,
   property: MakerEffectProperty,
-): MakerDocument => toggleOwnerBinding(document, effectOwner(layerId, instance), property)
+): MakerDocument => toggleOwnerBinding(document, effectOwner(document, layerId, instance), property)
 
 /** Sets a scene option; see `setValue`. */
 export const setSceneValue = (
@@ -1023,13 +1083,6 @@ export function showLayerWhen(
 
 // ── What the editor offers ─────────────────────────────────────────────────
 
-// Effects whose texture input still needs an encoding this importer does not write:
-// Refraction's DecompressNormal expects an RG88 normal map and reads .wy on RGBA8, shifting sideways
-const NEEDS_INPUT = new Set(['refraction'])
-
-// Blend Gradient fills solid white until a blend texture is picked, so the default sweep marks it broken
-const OFFERED_DESPITE_DEFAULT = new Set(['blendgradient'])
-
 const UNCHANGED = 'No visible change until you adjust it'
 
 // What to expect from effects that show nothing in the preview at first
@@ -1041,6 +1094,11 @@ const EFFECT_NOTES: Record<string, { text: string; untilChanged?: boolean; until
     },
     blendgradient: {
       text: 'Paint or pick a blend texture to reveal over the picture',
+      untilPicked: 'texture_1',
+    },
+    cursorripple: { text: 'Move the pointer over the preview to see it' },
+    depthshimmer: {
+      text: 'Make, paint or pick a depth map for the light to run along',
       untilPicked: 'texture_1',
     },
     fire: { text: 'Paint or pick a flow map to place the fire', untilPicked: 'texture_1' },
@@ -1093,18 +1151,13 @@ export function effectNote(
 }
 
 /**
- * Built-in effects the editor offers, by catalog group in catalog order. Effects the installed
- * renderer draws as a blank or failed frame are left out, and so are those that need an input
- * the editor cannot supply.
+ * Built-in effects the editor offers, by catalog group in catalog order. Effects the renderer
+ * draws as a blank or failed frame are left out.
  */
 export const MAKER_EFFECT_GROUPS: Array<{ group: string; effects: MakerEffectDefinition[] }> =
   Object.entries(
     Object.groupBy(
-      MAKER_EFFECTS.filter(
-        (effect) =>
-          (effect.support !== 'broken' || OFFERED_DESPITE_DEFAULT.has(effect.id)) &&
-          !NEEDS_INPUT.has(effect.id),
-      ),
+      MAKER_EFFECTS.filter((effect) => effect.support !== 'broken'),
       (effect) => effect.group,
     ),
   ).map(([group, effects = []]) => ({ group, effects }))
@@ -1125,7 +1178,10 @@ export const makerEffectSummary = (effect: MakerEffectDefinition): string =>
  * first: a name equal to the query, then one starting with it, then one holding every word, then
  * the rest, each in catalog order.
  */
-export function searchMakerEffects(query: string): MakerEffectDefinition[] {
+export function searchMakerEffects(
+  query: string,
+  own: MakerDocument['effects'] = [],
+): MakerEffectDefinition[] {
   const typed = query.trim().toLowerCase()
   const words = typed.split(/\s+/).filter(Boolean)
   const rank = (effect: MakerEffectDefinition) => {
@@ -1134,12 +1190,15 @@ export function searchMakerEffects(query: string): MakerEffectDefinition[] {
     if (name.startsWith(typed)) return 1
     return words.every((word) => name.includes(word)) ? 2 : 3
   }
-  return MAKER_EFFECT_GROUPS.flatMap(({ group, effects }) =>
-    effects.filter((effect) => {
-      const text = `${effect.name} ${makerEffectSummary(effect)} ${group}`.toLowerCase()
-      return words.every((word) => text.includes(word))
-    }),
-  ).toSorted((a, b) => rank(a) - rank(b))
+  const groups = [{ group: 'This project', effects: own }, ...MAKER_EFFECT_GROUPS]
+  return groups
+    .flatMap(({ group, effects }) =>
+      effects.filter((effect) => {
+        const text = `${effect.name} ${makerEffectSummary(effect)} ${group}`.toLowerCase()
+        return words.every((word) => text.includes(word))
+      }),
+    )
+    .toSorted((a, b) => rank(a) - rank(b))
 }
 
 /** Particle presets the editor offers, leaving out those the renderer cannot draw. */
@@ -1172,8 +1231,10 @@ export function layerLabel(layer: MakerLayer): string {
 export type LayerPart = 'settings' | number
 
 /** What an effect is called: the name its author gave it, or the one in the catalog. */
-export const effectName = ({ name, effect }: MakerEffectInstance): string =>
-  name ?? findMakerEffect(effect)?.name ?? effect
+export const effectName = (
+  { name, effect }: MakerEffectInstance,
+  own?: MakerDocument['effects'],
+): string => name ?? findMakerEffect(effect, own)?.name ?? effect
 
 const SETTINGS_TITLES = {
   image: 'Look',
@@ -1198,10 +1259,14 @@ export const layerParts = (layer: MakerLayer): LayerPart[] => [
 ]
 
 /** What a row under a layer is called: its effect's name, or the group of settings it holds. */
-export function partTitle(layer: MakerLayer, part: LayerPart): string {
+export function partTitle(
+  layer: MakerLayer,
+  part: LayerPart,
+  own?: MakerDocument['effects'],
+): string {
   if (typeof part === 'number') {
     const effect = makerLayerEffects(layer).find(({ id }) => id === part)
-    return effect ? effectName(effect) : 'Effect'
+    return effect ? effectName(effect, own) : 'Effect'
   }
   return SETTINGS_TITLES[layer.kind]
 }
@@ -1520,8 +1585,16 @@ export function isLayerShown(document: MakerDocument, layer: MakerLayer): boolea
   return !property || property.value === binding.condition
 }
 
-/** A transform lock also keeps members of a locked group out of canvas hit testing. */
+/** Whether a layer covers the screen or the canvas, so it has no place of its own. */
+export const layerCovers = (layer: MakerLayer): boolean =>
+  layer.kind === 'image' && layer.covers !== undefined
+
+/**
+ * Whether a layer stays where it is. A lock also keeps a layer, or the members of a locked group,
+ * out of canvas hit testing, as does covering everything.
+ */
 export function layerLocked(document: MakerDocument, layer: MakerLayer): boolean {
+  if (layerCovers(layer)) return true
   const parent = layerGroup(layer)
   return Boolean(
     layer.locked ||
@@ -1800,7 +1873,7 @@ export function documentLimits(
             {
               id: layer.id,
               part: effect.id,
-              title: `${layerLabel(layer)} / ${effectName(effect)}`,
+              title: `${layerLabel(layer)} / ${effectName(effect, document.effects)}`,
               limits: effect.limits,
             },
           ]

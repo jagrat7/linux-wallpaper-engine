@@ -18,8 +18,10 @@ import type { MakerChange } from '@/hooks/use-maker-editor'
 import {
   MAKER_PARTICLE_OPTIONS,
   canHaveBones,
+  hasMaterial,
   changeLayer,
   keyed,
+  layerCovers,
   layerLabel,
   layerLocked,
   layerBox,
@@ -44,6 +46,7 @@ import { InspectorRow } from './inspector-row'
 import { LightSettings } from './light-settings'
 import { PANEL_FIELD } from './number-field'
 import { TextLayoutSettings, type TextLayer } from './text-layout-settings'
+import { PictureMaterial } from './picture-material'
 import { NameField } from './name-field'
 import { ParticleEditor } from './particle-editor'
 import { SwitchRow } from './switch-row'
@@ -249,6 +252,8 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
           </InspectorRow>
         </>
       )}
+
+      {hasMaterial(layer) && <PictureMaterial layer={layer} change={change} />}
 
       {layer.kind === 'light' && (
         <LightSettings
@@ -539,7 +544,8 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
         document.layers.toReversed().map(
           (member) =>
             (member.kind === 'image' || member.kind === 'solid') &&
-            !isMakerGroup(member) && (
+            !isMakerGroup(member) &&
+            !layerCovers(member) && (
               <InspectorRow key={member.id} label={layerLabel(member)}>
                 {(labelId) => (
                   <Switch

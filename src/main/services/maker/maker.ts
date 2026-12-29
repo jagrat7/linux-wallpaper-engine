@@ -26,6 +26,7 @@ import { BackendService } from '../backends/backend'
 import { InvalidationService } from '../invalidation'
 import { PlaylistService } from '../playlists/playlist'
 import { SettingsService } from '../settings'
+import { findEffects } from './maker.effects'
 import {
   NO_INSTALL_MESSAGE,
   PARTICLE_SETTLE_MS,
@@ -142,6 +143,8 @@ export class MakerService extends Context.Service<
           canWrapLoop: accepts.includes('wraploop'),
           canAnimateLayers: accepts.includes('layer-keyframes'),
           canDrawParticles: accepts.includes('particle-elements'),
+          canReportShaders: accepts.includes('shader-errors'),
+          canBlendMaterials: accepts.includes('material-blending'),
           canRunEvents: accepts.includes('animation-events'),
           videoFormats: encoders && videoFormats(encoders),
           canPlayWeb: accepts.includes('local-web'),
@@ -150,6 +153,8 @@ export class MakerService extends Context.Service<
       })
 
       const mutate = Effect.fnUntraced(function* (action: MakerAction) {
+        // Looking for effects writes nothing and can take a while, so saves don't wait for it
+        if (action.kind === 'findEffects') return yield* apply(action)
         const fiber = yield* FiberSet.run(
           work,
           turn.withPermit(Effect.uninterruptible(apply(action))),
@@ -167,6 +172,10 @@ export class MakerService extends Context.Service<
             return { success: true, live } satisfies MakerResult
           }
           const { root, assetsDir } = yield* folders
+          if (action.kind === 'findEffects') {
+            const found = yield* fromPromise(() => findEffects(action.folder, assetsDir))
+            return { success: true, found } satisfies MakerResult
+          }
           // Only a model asks what the renderer can do, as that takes running it
           const { canAnimateModels } =
             action.kind === 'addModel' ? yield* engine : { canAnimateModels: false }

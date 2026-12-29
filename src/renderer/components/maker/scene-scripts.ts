@@ -13,7 +13,7 @@ import {
   type MakerEffectInstance,
 } from '@wallpaperx/contracts/maker'
 import { movableParticlePoints } from '@wallpaperx/maker-particles'
-import { layerLabel, makerPropertyLabel } from '@/lib/maker'
+import { layerCovers, layerLabel, makerPropertyLabel } from '@/lib/maker'
 
 export type ScriptValues = Record<string, MakerValue>
 
@@ -30,10 +30,14 @@ export interface ScriptTarget {
   values: ScriptValues
 }
 
+// What a layer that covers everything has none of
+const PLACE_KEYS = ['origin', 'scale', 'angles', 'parallaxDepth']
+
 /** The renderer names modules by field and layer id, with one module per material pass. */
 export function scriptTargets(
   layers: MakerLayer[],
   scene?: MakerSceneSettings,
+  own?: MakerDocument['effects'],
   /** Whether the renderer moves a particle system's control points. */
   canDrawParticles = true,
 ) {
@@ -41,6 +45,7 @@ export function scriptTargets(
   for (const layer of layers) {
     if (layer.kind === 'path' || layer.kind === 'kept') continue
     const add = (key: string, label: string, type: string, module = key) => {
+      if (layerCovers(layer) && PLACE_KEYS.includes(key)) return
       const id = key + '_' + layer.id
       targets.push({
         id,
@@ -89,7 +94,7 @@ export function scriptTargets(
     if (layer.kind === 'image' || layer.kind === 'solid' || layer.kind === 'particle')
       add('parallaxDepth', 'Parallax depth', 'Vec2')
     for (const effect of makerLayerEffects(layer)) {
-      const definition = findMakerEffect(effect.effect)
+      const definition = findMakerEffect(effect.effect, own)
       if (!definition) continue
       targets.push({
         id: 'visible_' + effect.id,

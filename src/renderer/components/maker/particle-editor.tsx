@@ -46,6 +46,8 @@ export function ParticleEditor({
   const [reading, setReading] = useState(false)
 
   if (!layer.system) {
+    // One that came with an opened wallpaper is kept as it is
+    if (layer.file) return null
     return (
       <Button
         size="sm"

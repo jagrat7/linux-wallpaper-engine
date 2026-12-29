@@ -35,7 +35,8 @@ import { copyMedia, openWallpaper } from '../../utils/maker-open'
 import { readOriginal, type MakerOriginal } from '../../utils/maker-source'
 import { readParticlePreset } from '../../utils/maker-particles'
 import { TEX_FLAGS, encodeTex } from '../../utils/tex'
-import { exists, freeAsset, freeName, toRgba } from './maker.files'
+import { addEffect, readEffectFiles, withEffect, writeEffectFiles } from './maker.effects'
+import { channels, exists, freeAsset, freeName, toRgba } from './maker.files'
 import { addModel } from './maker.models'
 
 interface Picture {
@@ -47,6 +48,7 @@ interface Picture {
 
 const THUMBNAIL_WIDTH = 512
 const PAINT_SETTINGS = { clampuvs: true, nomip: true, nonpoweroftwo: true }
+const NORMAL_SETTINGS = { format: 'rg88n', nomip: true, nonpoweroftwo: true }
 const PAINT_FORMATS = { mask: 'r8', depth: 'r8', flow: 'rg88', color: 'rgba8888' }
 // Particles need a few seconds on screen before a frame shows them
 export const NO_INSTALL_MESSAGE = 'Install Wallpaper Engine through Steam to make wallpapers'
@@ -75,7 +77,13 @@ function decodePicture(input: MakerImageInput): Picture | { error: string } {
  * A picture's files under materials/, as the editor lays them out: the source image, the
  * compiler settings and the compiled texture. Returns the texture's stem.
  */
-async function writeTexture(dir: string, input: MakerImageInput, picture: Picture) {
+async function writeTexture(
+  dir: string,
+  input: MakerImageInput,
+  picture: Picture,
+  /** A normal map, which the shaders read as RG88. */
+  normal = false,
+) {
   const materials = path.join(dir, 'materials')
   await fs.mkdir(materials, { recursive: true })
   const { sheet } = input
@@ -86,7 +94,9 @@ async function writeTexture(dir: string, input: MakerImageInput, picture: Pictur
       : '.jpg'
   const settings = sheet
     ? { ...PAINT_SETTINGS, nointerpolation: sheet.pointFilter, format: 'rgba8888' }
-    : MAKER_TEXTURE_SETTINGS
+    : normal
+      ? NORMAL_SETTINGS
+      : MAKER_TEXTURE_SETTINGS
   const texture = await freeAsset(dir, input.name)
   await Promise.all([
     // Keep the original GIF for Wallpaper Engine's editor. The compiled TEX below uses the
@@ -100,13 +110,21 @@ async function writeTexture(dir: string, input: MakerImageInput, picture: Pictur
   // Last: Wallpaper Engine recompiles a .tex older than its source or sidecar (docs/re/native.md)
   await fs.writeFile(
     path.join(materials, `${texture}.tex`),
-    encodeTex({
-      width: picture.width,
-      height: picture.height,
-      rgba: toRgba(picture.image),
-      sheet,
-      flags: TEX_FLAGS.clampUvs | (sheet?.pointFilter ? TEX_FLAGS.noInterpolation : 0),
-    }),
+    encodeTex(
+      normal
+        ? {
+            width: picture.width,
+            height: picture.height,
+            flow: channels(toRgba(picture.image), 2),
+          }
+        : {
+            width: picture.width,
+            height: picture.height,
+            rgba: toRgba(picture.image),
+            sheet,
+            flags: TEX_FLAGS.clampUvs | (sheet?.pointFilter ? TEX_FLAGS.noInterpolation : 0),
+          },
+    ),
   )
   return texture
 }
@@ -132,13 +150,12 @@ async function writeMask(
     makerJson({ ...PAINT_SETTINGS, format: PAINT_FORMATS[paint] }),
   )
   const rgba = toRgba(image)
-  const first = (channels: number) =>
-    Uint8Array.from(
-      { length: size.width * size.height * channels },
-      (_, place) => rgba[Math.floor(place / channels) * 4 + (place % channels)],
-    )
   const pixels =
-    paint === 'color' ? { rgba } : paint === 'flow' ? { flow: first(2) } : { gray: first(1) }
+    paint === 'color'
+      ? { rgba }
+      : paint === 'flow'
+        ? { flow: channels(rgba, 2) }
+        : { gray: channels(rgba, 1) }
   await fs.writeFile(`${target}.tex`, encodeTex({ ...size, ...pixels, flags: TEX_FLAGS.clampUvs }))
   return texture
 }
@@ -153,8 +170,9 @@ const swept = new Set<string>()
 async function sweepMasks(dir: string) {
   if (swept.has(dir)) return
   swept.add(dir)
+  const { document } = await readProject(path.basename(dir), dir)
   // A web page's own files are its business
-  if ((await readProject(path.basename(dir), dir)).document.media) return
+  if (document.media) return
   const saved = (
     await Promise.all(
       [MAKER_DOCUMENT_FILE, MAKER_SOURCE_FILE].map((file) =>
@@ -162,9 +180,13 @@ async function sweepMasks(dir: string) {
       ),
     )
   ).join('')
+  // Put together from masks, so the document names those and not them
+  const built = buildProject(document, undefined, 'linux', await readOriginal(dir, document))
+  const surfaces = new Set(built.surfaces.map(({ to }) => path.basename(to)))
   const masks = path.join(dir, 'materials', MAKER_MASK_DIR)
   for (const file of await fs.readdir(masks).catch(() => [])) {
     if (saved.includes(`"${MAKER_MASK_DIR}/${path.parse(file).name}"`)) continue
+    if (surfaces.has(path.parse(file).name)) continue
     await fs.rm(path.join(masks, file))
   }
 }
@@ -241,12 +263,24 @@ async function writeFlagTextures(dir: string, assetsDir: string) {
   }
 }
 
+type CreateAction = Extract<MakerAction, { kind: 'create' }>
+type CreateInput = Exclude<CreateAction, { picture: string }>
+
+/** A new project with its picture at hand, read from the library when it names one there. */
+async function withPicture(action: CreateAction): Promise<CreateInput> {
+  if (!('picture' in action)) return action
+  const { kind, title, picture } = action
+  const data = (await fs.readFile(picture)).toString('base64')
+  return { kind, title, image: { name: path.basename(picture), data } }
+}
+
 /** Reserves a fresh folder. A failed import must never leave a half-built project in Create. */
 async function createProject(
-  action: Extract<MakerAction, { kind: 'create' }>,
+  requested: CreateAction,
   root: string,
   assetsDir: string,
 ): Promise<MakerResult> {
+  const action = await withPicture(requested)
   const native = 'from' in action && action.format === 'native'
   const picture = 'image' in action ? decodePicture(action.image) : null
   if (picture && 'error' in picture) return { success: false, error: picture.error }
@@ -291,11 +325,12 @@ async function createProject(
       document = { ...copy.document, title: action.title }
     } else if ('image' in action && picture) {
       const texture = await writeTexture(dir, action.image, picture)
-      const { width, height } = action.image.sheet ?? picture
+      const { sheet }: MakerImageInput = action.image
+      const { width, height } = sheet ?? picture
       document = newDocument(action.title, width, height, texture)
       const layer = document.layers[0]
-      if (layer.kind === 'image' && action.template === 'flag') {
-        if (action.image.sheet) throw new Error('Choose a still image for the Flag template')
+      if (layer.kind === 'image' && 'template' in action && action.template === 'flag') {
+        if (sheet) throw new Error('Choose a still image for the Flag template')
         await writeFlagTextures(dir, assetsDir)
         document.layers[0] = {
           ...layer,
@@ -304,7 +339,7 @@ async function createProject(
           scale: [1.05, 1.05],
           flag: { speed: 0.4, strength: 0.5 },
         }
-      } else if (layer.kind === 'image' && action.image.sheet) {
+      } else if (layer.kind === 'image' && sheet) {
         document.layers[0] = { ...layer, animated: true }
         document = { ...document, scene: { values: { clearcolor: '0 0 0' } } }
       }
@@ -320,7 +355,7 @@ async function createProject(
     )
     if (native) return { success: true, exported: dir }
     if (picture) {
-      const sheet = 'image' in action && action.image.sheet
+      const { sheet }: Partial<MakerImageInput> = 'image' in action ? action.image : {}
       const preview = sheet
         ? picture.image.crop({ x: 0, y: 0, width: sheet.width, height: sheet.height })
         : picture.image
@@ -335,7 +370,7 @@ async function createProject(
 
 /** Writes a create, save, added layer or delete to the project folders under `root`, or reads a texture. */
 export const writeAction = async (
-  action: Exclude<MakerAction, { kind: 'preview' }>,
+  action: Exclude<MakerAction, { kind: 'preview' | 'findEffects' }>,
   root: string,
   assetsDir: string,
   /** Whether linux-wallpaperengine does; see `MakerSnapshot`. */
@@ -381,8 +416,8 @@ export const writeAction = async (
     }
     if (action.target && action.target !== 'layer') {
       const texture =
-        action.target === 'texture'
-          ? await writeTexture(dir, action.image, picture)
+        action.target === 'texture' || action.target === 'normal'
+          ? await writeTexture(dir, action.image, picture, action.target === 'normal')
           : await writeMask(dir, action.image, picture, action.target)
       return { success: true, texture }
     }
@@ -414,6 +449,18 @@ export const writeAction = async (
       return { success: false, error: 'Pick a video file' }
     }
     await write({ ...document, media: await copyMedia(action.media, dir) })
+  } else if (action.kind === 'addEffect' || action.kind === 'editEffect') {
+    if (action.kind === 'editEffect' && !action.files) {
+      return { success: true, files: await readEffectFiles(dir, action.effect) }
+    }
+    const definition =
+      action.kind === 'addEffect'
+        ? await addEffect(dir, action, assetsDir)
+        : await writeEffectFiles(dir, assetsDir, action.effect, action.files ?? [])
+    const { document } = await readProject(action.id, dir)
+    await write(withEffect(document, definition))
+    const project = await readProject(action.id, dir)
+    return { success: true, project, effect: definition.id }
   } else if (action.kind === 'addModel') {
     const added = await addModel(dir, action, assetsDir, canAnimateModels)
     if ('models' in added) return { success: true, models: added.models }

@@ -2,7 +2,7 @@ import { useEffect, useEffectEvent, useRef, useState, type RefObject } from 'rea
 import {
   MAKER_POINTER_SAMPLE_BYTES,
   MAKER_PREVIEW_FPS,
-  type MakerDocument,
+  type MakerDraft,
 } from '@wallpaperx/contracts/maker'
 import { frameSplitter } from '@/lib/frame-stream'
 
@@ -27,7 +27,7 @@ interface PreviewStream {
 export function usePreviewStream(
   canvasRef: RefObject<HTMLCanvasElement | null>,
   url: string | null,
-  draft?: MakerDocument,
+  draft?: MakerDraft,
   onStats?: (stats: { width: number; height: number; fps: number }) => void,
 ): PreviewStream {
   const report = useEffectEvent((width: number, height: number, fps: number) =>

@@ -109,7 +109,9 @@ export function LightSettings({ layer, longest, locked, update }: LightSettingsP
 
   return (
     <>
-      <p className="text-muted-foreground px-1 pb-1 text-xs">Lights 3D models, not pictures</p>
+      <p className="text-muted-foreground px-1 pb-1 text-xs">
+        Lights 3D models, and pictures with Lighting turned on
+      </p>
       <InspectorRow label="Type">
         {(labelId) => (
           <SelectControl

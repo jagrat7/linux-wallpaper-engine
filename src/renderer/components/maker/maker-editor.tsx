@@ -44,7 +44,7 @@ import { Input } from '@/components/ui/input'
 import { useMakerEditor } from '@/hooks/use-maker-editor'
 import { TextureContext, useMaskPainting } from '@/hooks/use-mask-painting'
 import {
-  addCompositionLayer,
+  addEffectLayer,
   addEffect,
   addLightLayer,
   addParticleLayer,
@@ -87,12 +87,15 @@ import { SaveStatus } from './save-status'
 import { SourceNotice } from './source-notice'
 import { SceneSettings } from './scene-settings'
 import { SceneScriptEditor } from './scene-script-editor'
+import { OwnEffectsContext } from './own-effects'
+import { useOwnEffects } from './own-effect-dialogs'
 import { PositionPane } from './position-pane'
 import type { SidePanesHandle } from './side-panes'
 import { EditorWorkspace } from './editor-workspace'
 import { EditorMenus } from './editor-menus'
 import { EditorDock, useEditorLog, type Dock } from './editor-dock'
 import { AssetBrowser } from './asset-browser'
+import { RendererContext } from './renderer-context'
 import { PreviewTools, useEditorView } from './preview-tools'
 import { ProjectDialog, type ProjectOperation } from './project-dialog'
 import { VideoDialog } from './video-dialog'
@@ -255,7 +258,7 @@ export function MakerEditor({
     const next = partReplacing(layer, effectId)
     flushSync(() => {
       change((current) => removeEffect(current, layerId, effectId), {
-        removed: partTitle(layer, effectId),
+        removed: partTitle(layer, effectId, document.effects),
       })
       select(layerId, next ?? undefined)
     })
@@ -265,7 +268,7 @@ export function MakerEditor({
 
   const importTexture = async (
     file: File,
-    target: 'texture' | MakerPaint = 'texture',
+    target: 'texture' | 'normal' | MakerPaint = 'texture',
   ): Promise<string | null> => {
     setMessage(null)
     try {
@@ -311,6 +314,18 @@ export function MakerEditor({
     return editor.flush()
   }
 
+  const own = useOwnEffects({
+    project,
+    snapshot,
+    document,
+    layer: selected,
+    flush,
+    replace: editor.replace,
+    change,
+    pick,
+    report: setMessage,
+  })
+
   const save = async () => {
     const saved = editor.error ? await editor.retry() : await flush()
     if (saved && !editor.saving && !editor.error) log.append('Saved ' + document.title)
@@ -326,7 +341,8 @@ export function MakerEditor({
       opening ||
       assets ||
       deleting ||
-      modelChoice
+      modelChoice ||
+      own.open
     )
       return
     if (
@@ -458,8 +474,8 @@ export function MakerEditor({
             ? addTextLayer(current, preset)
             : kind === 'group'
               ? addGroupLayer(current)
-              : kind === 'composition'
-                ? addCompositionLayer(current)
+              : kind === 'composition' || kind === 'screen' || kind === 'canvas'
+                ? addEffectLayer(current, kind)
                 : kind === 'solid'
                   ? addSolidLayer(current)
                   : kind === 'light'
@@ -496,7 +512,7 @@ export function MakerEditor({
     withResolver: true,
   })
 
-  return (
+  const content = (
     <PathContext
       value={{
         editing: editingPath,
@@ -910,5 +926,14 @@ export function MakerEditor({
         </BoneContext>
       </TextureContext>
     </PathContext>
+  )
+
+  return (
+    <RendererContext value={snapshot}>
+      <OwnEffectsContext value={own.context}>
+        {content}
+        {own.dialogs}
+      </OwnEffectsContext>
+    </RendererContext>
   )
 }

@@ -291,6 +291,26 @@ describe('MakerService', () => {
       new Set(['used', 'painted']),
     )
 
+    // Another project's, put together from a mask its document names
+    const lit = masked()
+    const [picture] = lit.layers
+    if (picture.kind !== 'image') throw new Error('expected a picture')
+    lit.layers[0] = {
+      ...picture,
+      material: { values: { LIGHTING: true, metallic_map: 'masks/metal' } },
+    }
+    const litDir = path.join(path.dirname(project), 'wpx-lit')
+    const [{ to }] = buildProject(lit).surfaces
+    fs.mkdirSync(path.join(litDir, 'materials/masks'), { recursive: true })
+    for (const name of [to, 'masks/metal', 'masks/old'])
+      fs.writeFileSync(path.join(litDir, `materials/${name}.tex`), '')
+    await writeProject(litDir, { ...buildProject(lit), surfaces: [] }, null)
+    const look = { kind: 'editEffect', id: 'wpx-lit', effect: 'none' } as const
+    expect((await app.run(maker.mutate(look))).success).toBe(false)
+    expect(fs.existsSync(path.join(litDir, `materials/${to}.tex`))).toBe(true)
+    expect(fs.existsSync(path.join(litDir, 'materials/masks/old.tex'))).toBe(false)
+    fs.rmSync(litDir, { recursive: true })
+
     const read = (texture: string) => app.run(maker.mutate({ kind: 'readTexture', id, texture }))
     expect(await read('masks/used')).toEqual({
       success: true,

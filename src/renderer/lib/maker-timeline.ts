@@ -19,7 +19,7 @@ import {
   type MakerTiming,
 } from '@wallpaperx/contracts/maker-animation'
 import { movableParticlePoints } from '@wallpaperx/maker-particles'
-import { changeEffect, changeLayer } from './maker'
+import { changeEffect, changeLayer, layerCovers } from './maker'
 
 type Owner = Pick<MakerEffectInstance, 'tracks' | 'animations'>
 
@@ -42,6 +42,7 @@ interface Channel {
 export function channels(
   layer: MakerLayer | null,
   canAnimateLayers = false,
+  own?: MakerDocument['effects'],
   canDrawParticles = false,
 ) {
   const result: Channel[] = []
@@ -81,7 +82,11 @@ export function channels(
     })
   }
   const unit = { min: 0, max: 1, step: 0.01 }
-  if (layer.follow) add(layer, 'pathprogress', 'Path progress', layer.follow.progress, unit)
+  // A layer that covers everything has no place to animate
+  const placed = !layerCovers(layer)
+  if (!placed) {
+    // Its look and its effects follow
+  } else if (layer.follow) add(layer, 'pathprogress', 'Path progress', layer.follow.progress, unit)
   else if (layer.kind !== 'particle' || canAnimateLayers)
     add(layer, 'origin', 'Position', layer.origin, { step: 1 })
   if (layer.kind === 'text') {
@@ -111,8 +116,8 @@ export function channels(
     return result
   }
   if (layer.kind === 'image') {
-    add(layer, 'scale', 'Scale', layer.scale)
-    if (!layer.follow?.align)
+    if (placed) add(layer, 'scale', 'Scale', layer.scale)
+    if (placed && !layer.follow?.align)
       add(layer, 'angles', 'Rotation (°)', layer.rotation ?? 0, { step: 1 }, 2)
     add(layer, 'alpha', 'Opacity', layer.alpha ?? 1, unit)
     if (canAnimateLayers)
@@ -121,10 +126,10 @@ export function channels(
   if (layer.kind !== 'text') {
     add(layer, 'color', 'Tint', layer.color ?? '1 1 1', unit)
     add(layer, 'visible', 'Visible', layer.visible, { ...unit, step: 1 })
-    add(layer, 'parallaxDepth', 'Parallax', layer.parallaxDepth ?? [1, 1])
+    if (placed) add(layer, 'parallaxDepth', 'Parallax', layer.parallaxDepth ?? [1, 1])
   }
   makerLayerEffects(layer).forEach((effect, index) => {
-    const definition = findMakerEffect(effect.effect)
+    const definition = findMakerEffect(effect.effect, own)
     if (!definition) return
     for (const property of definition.properties) {
       if (property.target !== 'value' || !isMakerPropertyActive(effect, definition, property))
@@ -240,7 +245,9 @@ export function configureAnimation(
   const { property } = channel
   // The renderer only limits what is offered, so every axis takes part here
   const layer = document.layers.find((candidate) => candidate.id === layerId) ?? null
-  const axes = channels(layer, true, true).filter((axis) => axis.effect === channel.effect)
+  const axes = channels(layer, true, document.effects, true).filter(
+    (axis) => axis.effect === channel.effect,
+  )
   const parent = settings.parent
   const linking = parent && parent !== channel.owner.animations?.[property]?.parent
   if (linking) {
