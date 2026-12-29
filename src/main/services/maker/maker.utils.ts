@@ -36,7 +36,7 @@ import { readOriginal, type MakerOriginal } from '../../utils/maker-source'
 import { readParticlePreset } from '../../utils/maker-particles'
 import { TEX_FLAGS, encodeTex } from '../../utils/tex'
 import { addEffect, readEffectFiles, withEffect, writeEffectFiles } from './maker.effects'
-import { channels, exists, freeAsset, freeName, toRgba } from './maker.files'
+import { addFile, addVideo, channels, exists, freeAsset, freeName, toRgba } from './maker.files'
 import { addModel } from './maker.models'
 
 interface Picture {
@@ -209,7 +209,7 @@ async function writeSound(
 ): Promise<string | { error: string }> {
   const extension = path.extname(input.name).toLowerCase()
   if (!MAKER_SOUND_EXTENSIONS.some((allowed) => allowed === extension)) {
-    return { error: 'Pick an MP3, OGG or WAV file' }
+    return { error: 'Pick an MP3, OGG, WAV or FLAC file' }
   }
   const sounds = path.join(dir, 'sounds')
   await fs.mkdir(sounds, { recursive: true })
@@ -393,6 +393,9 @@ export const writeAction = async (
     if (!preset) return { success: false, error: 'That particle preset no longer exists' }
     return { success: true, system: await readParticlePreset(assetsDir, preset) }
   }
+  if (action.kind === 'addFile') {
+    return { success: true, file: await addFile(dir, action) }
+  }
   await sweepMasks(dir)
   const write = async (document: MakerDocument) =>
     writeProject(
@@ -461,6 +464,12 @@ export const writeAction = async (
     await write(withEffect(document, definition))
     const project = await readProject(action.id, dir)
     return { success: true, project, effect: definition.id }
+  } else if (action.kind === 'addVideo') {
+    const texture = await addVideo(dir, action)
+    await addLayer((document) => ({
+      ...imageLayer(document, nextMakerId(document), texture, action.width, action.height),
+      video: true,
+    }))
   } else if (action.kind === 'addModel') {
     const added = await addModel(dir, action, assetsDir, canAnimateModels)
     if ('models' in added) return { success: true, models: added.models }

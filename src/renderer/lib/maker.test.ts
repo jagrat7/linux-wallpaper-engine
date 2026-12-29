@@ -944,7 +944,7 @@ describe('editedAgo', () => {
 
 describe('picking a sound', () => {
   it('turns away a file that is not audio, or is empty, before reading it', async () => {
-    await expect(pickSound(new File(['x'], 'notes.txt'))).rejects.toThrow('MP3, OGG or WAV')
+    await expect(pickSound(new File(['x'], 'notes.txt'))).rejects.toThrow('MP3, OGG, WAV or FLAC')
     await expect(pickSound(new File([], 'rain.mp3'))).rejects.toThrow('empty')
   })
 })

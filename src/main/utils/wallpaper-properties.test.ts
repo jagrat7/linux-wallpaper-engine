@@ -4,12 +4,13 @@ import * as path from 'node:path'
 import { Effect } from 'effect'
 import fc from 'fast-check'
 import { afterAll, describe, expect, it } from 'vite-plus/test'
-import { PROPERTY_CONTROL_TYPES } from '@wallpaperx/contracts/wallpaper'
+import { PROPERTY_CONTROL_TYPES, PROPERTY_LAYOUT_TYPES } from '@wallpaperx/contracts/wallpaper'
 import { params } from '#test/helpers/arbitraries'
 import {
   listProperties,
   parseProjectProperties,
   serializePropertyValue,
+  wallpaperLanguage,
 } from './wallpaper-properties'
 const project = (properties: Record<string, unknown>) => ({ general: { properties } })
 
@@ -28,6 +29,22 @@ describe('serializePropertyValue', () => {
 it('ignores malformed compound property values', () => {
   expect(serializePropertyValue({ value: 1 })).toBe('')
   expect(serializePropertyValue([1, 2])).toBe('')
+})
+
+it.each([
+  ['en-GB', 'en-us'],
+  ['de', 'de-de'],
+  ['pt-BR', 'pt-br'],
+  ['pt-PT', 'pt-pt'],
+  ['es-MX', 'es-419'],
+  ['es', 'es-es'],
+  ['zh-CN', 'zh-chs'],
+  ['zh-TW', 'zh-cht'],
+  ['no', 'en-us'],
+  ['nb', 'nb-no'],
+  ['eu-ES', 'en-us'],
+])('reads the wallpaper of a system in %s in %s', (locale, language) => {
+  expect(wallpaperLanguage(locale)).toBe(language)
 })
 
 describe('parseProjectProperties', () => {
@@ -72,18 +89,106 @@ describe('parseProjectProperties', () => {
     ])
   })
 
-  it('skips unsupported types and falls back to index for ordering', () => {
+  it('skips unknown types and falls back to index for ordering', () => {
     const result = parseProjectProperties(
       project({
-        heading: { type: 'text', value: true },
-        group: { index: 5 },
+        later: { type: 'hologram', value: true },
+        note: { index: 5, text: 'Made by hand' },
         owl: { type: 'bool', value: false, index: 2 },
         schemecolor: { type: 'color', value: '0.1 0.2 0.4', index: 1 },
       }),
     )
 
-    expect(result.map((p) => p.name)).toEqual(['schemecolor', 'owl'])
+    expect(result.map((p) => p.name)).toEqual(['schemecolor', 'owl', 'note'])
     expect(result[0].value).toBe('0.1 0.2 0.4')
+    // Without a type it is a description
+    expect(result[2].type).toBe('text')
+  })
+
+  it('reads the layout around the settings, with what each entry looks like', () => {
+    const result = parseProjectProperties(
+      project({
+        clock: { type: 'group', text: 'Clock', order: 1 },
+        tip: { type: 'text', text: '**Hi**', alerttype: 'warning', condition: 'a.value', order: 2 },
+        plain: { type: 'text', text: 'Hi', alerttype: 'none', order: 3 },
+        logo: { type: 'image', image: 'assets/logo.png', alignment: 'fit', url: 'x', order: 4 },
+        line: { type: 'divider', style: 'wave', hue: 0.4, order: 5 },
+        odd: { type: 'divider', style: 'unheard of', order: 6 },
+        end: { type: 'groupend', order: 7 },
+      }),
+      { wallpaperPath: '/wall' },
+    )
+
+    expect(result.map(({ type }) => type)).toEqual([
+      'group',
+      'text',
+      'text',
+      'image',
+      'divider',
+      'divider',
+      'groupend',
+    ])
+    expect(result[1]).toMatchObject({ text: '**Hi**', alert: 'warning', condition: 'a.value' })
+    expect(result[2].alert).toBeUndefined()
+    expect(result[3]).toMatchObject({ image: '/wall/assets/logo.png', fit: true, url: 'x' })
+    expect(result[4]).toMatchObject({ divider: 'wave', hue: 0.4 })
+    expect(result[5].divider).toBe('fade')
+  })
+
+  it.each([
+    '../secret.png',
+    'assets/../../secret.png',
+    '/etc/logo.png',
+    'assets/page.html',
+    'assets//logo.png',
+    'other/logo.png',
+    'https://example.com/assets/logo.png',
+  ])('takes no image from outside the assets folder: %s', (image) => {
+    const result = parseProjectProperties(project({ logo: { type: 'image', image } }), {
+      wallpaperPath: '/wall',
+    })
+    expect(result[0].image).toBeUndefined()
+  })
+
+  it('ignores what a wallpaper says a shortcut opens', () => {
+    const value = JSON.stringify({ type: 'cmd', path: 'rm -rf ~' })
+    const result = parseProjectProperties(project({ go: { type: 'usershortcut', value } }))
+    expect(result[0]).toMatchObject({ type: 'usershortcut', value: '' })
+  })
+
+  it.each(['file', 'directory', 'scenetexture'])('takes no %s of the user’s from it', (type) => {
+    const read = (value: string) =>
+      parseProjectProperties(project({ own: { type, value } }))[0].value
+    expect(read('/home/me/.ssh')).toBe('')
+    expect(read('images/a.png')).toBe('images/a.png')
+  })
+
+  it('shows translated texts in the language asked for, then English, then as they are', () => {
+    const translated = {
+      general: {
+        properties: {
+          speed: { type: 'slider', text: 'user_speed', value: 1, order: 1 },
+          style: {
+            type: 'combo',
+            text: 'ui_editor_properties_style',
+            value: 'a',
+            order: 2,
+            options: [{ label: 'user_style_a', value: 'a' }],
+          },
+          size: { type: 'slider', text: 'user_size', value: 1, order: 3 },
+        },
+        localization: {
+          'en-us': { user_speed: 'Speed', user_style_a: 'Round' },
+          'de-de': { user_speed: 'Tempo', user_style_a: '' },
+        },
+      },
+    }
+    const texts = parseProjectProperties(translated, {
+      language: 'de-de',
+      words: { ui_editor_properties_style: 'Stil' },
+    })
+    expect(texts.map(({ text }) => text)).toEqual(['Tempo', 'Stil', 'user_size'])
+    expect(texts[1].options).toEqual([{ label: 'Round', value: 'a' }])
   })
 
   it('uses the property name when text is missing', () => {
@@ -93,6 +198,13 @@ describe('parseProjectProperties', () => {
 })
 
 // ── Wallpaper properties from project.json ─────────────────────────────────
+
+const PICKED = ['file', 'directory', 'scenetexture']
+const own = (type: string, value: string) =>
+  type === 'usershortcut' || (PICKED.includes(type) && value.startsWith('/')) ? '' : value
+
+const LAYOUT: readonly string[] = PROPERTY_LAYOUT_TYPES
+const TYPES: readonly string[] = [...PROPERTY_CONTROL_TYPES, ...PROPERTY_LAYOUT_TYPES]
 
 const propertyValue = fc.oneof(
   fc.boolean(),
@@ -127,7 +239,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'lwe-properties-'))
 afterAll(() => fs.rmSync(tmp, { recursive: true, force: true }))
 
 describe('wallpaper properties', () => {
-  it('list each property with a control, by order, its value as --set-property takes it', () => {
+  it('list each setting and layout entry, by order, its value as --set-property takes it', () => {
     fc.assert(
       fc.property(
         fc.uniqueArray(fc.tuple(fc.stringMatching(/^[a-z][a-z0-9_]{0,9}$/), property), {
@@ -137,7 +249,7 @@ describe('wallpaper properties', () => {
         (entries) => {
           const listed = parseProjectProperties(project(Object.fromEntries(entries)))
           const expected = entries
-            .filter(([, def]) => (PROPERTY_CONTROL_TYPES as readonly string[]).includes(def.type))
+            .filter(([, def]) => TYPES.includes(def.type))
             .map(([name, def], index) => ({ name, def, index }))
             .toSorted(
               (a, b) =>
@@ -155,8 +267,8 @@ describe('wallpaper properties', () => {
             expected.map(({ name, def }) => ({
               name,
               type: def.type,
-              text: def.text ?? name,
-              value: serialized(def.value),
+              text: def.text ?? (LAYOUT.includes(def.type) ? '' : name),
+              value: own(def.type, serialized(def.value)),
             })),
           )
         },

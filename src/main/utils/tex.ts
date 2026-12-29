@@ -10,6 +10,8 @@ export const TEX_FLAGS = {
   /** Clamp UVs instead of repeating. */
   clampUvs: 0x02,
   animated: 0x04,
+  /** The one image is an MP4 file. */
+  video: 0x20,
   /** The first channel of a surface map holds something; the next three bits are the others'. */
   component: 0x100000,
 } as const
@@ -126,6 +128,23 @@ export function encodeTex(image: TexImage): Buffer {
     u32(width, height, 0, size, size),
     pixels,
     ...frameData,
+  ])
+}
+
+/**
+ * What goes before an MP4 of `bytes` to make it a video texture. TEXB0003, as Wallpaper Engine wrote
+ * them up to 2.8: linux-wallpaperengine 1.4.0 and older cannot play the ones in TEXB0004.
+ */
+export function videoTexHeader(width: number, height: number, bytes: number): Buffer {
+  return Buffer.concat([
+    tag('TEXV0005'),
+    tag('TEXI0001'),
+    u32(FORMAT_RGBA8888, TEX_FLAGS.video | TEX_FLAGS.clampUvs, width, height, width, height, 0),
+    tag('TEXB0003'),
+    // image count, no embedded image format, mip count
+    u32(1, RAW_PIXELS, 1),
+    // mip size, not LZ4, no decompressed size, stored size
+    u32(width, height, 0, 0, bytes),
   ])
 }
 

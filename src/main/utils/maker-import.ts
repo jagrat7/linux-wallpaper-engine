@@ -31,7 +31,7 @@ import { isJson, isWrapper, type Json } from './maker-source'
 import { vector } from './maker-scripts'
 import { readMdl } from './mdl'
 import { readTexSize } from './tex'
-import { PROPERTY_CONTROL_TYPES } from '@wallpaperx/contracts/wallpaper'
+import { PROPERTY_CONTROL_TYPES, PROPERTY_LAYOUT_TYPES } from '@wallpaperx/contracts/wallpaper'
 import { parseProjectProperties } from './wallpaper-properties'
 
 // Reads a scene made elsewhere into a document. Whatever a field here can't hold stays in the
@@ -747,6 +747,7 @@ function usedIds(value: unknown, ids: number[] = []): number[] {
   return ids
 }
 
+// What a web project's settings can't pick here; a scene's can
 const PROPERTY_KINDS: Record<string, string> = {
   scenetexture: 'a picture',
   usershortcut: 'a shortcut',
@@ -778,7 +779,12 @@ export async function readOpened({
         ...(step !== undefined && { step }),
         ...(options && { options }),
       }
-      return property.name !== 'schemecolor' && Schema.is(MakerUserProperty)(made) ? [made] : []
+      const kept =
+        property.name === 'schemecolor' ||
+        (media &&
+          (PROPERTY_KINDS[property.type] !== undefined ||
+            PROPERTY_LAYOUT_TYPES.some((layout) => layout === property.type)))
+      return !kept && Schema.is(MakerUserProperty)(made) ? [made] : []
     },
   )
   const names = new Map(properties.map((property) => [property.name, property]))
@@ -786,11 +792,11 @@ export async function readOpened({
     const type = isJson(entry) ? text(entry.type) : ''
     if (names.has(name) || name === 'schemecolor') continue
     const label = text(isJson(entry) ? entry.text : '', name) || name
-    if (PROPERTY_CONTROL_TYPES.some((known) => known === type)) {
+    if (media && PROPERTY_KINDS[type]) {
+      limits.push(`The setting “${label}” picks ${PROPERTY_KINDS[type]} and can’t be edited here.`)
+    } else if (PROPERTY_CONTROL_TYPES.some((known) => known === type)) {
       limits.push(`The setting “${label}” can’t be edited here.`)
     }
-    if (!PROPERTY_KINDS[type]) continue
-    limits.push(`The setting “${label}” picks ${PROPERTY_KINDS[type]} and can’t be edited here.`)
   }
 
   const projection = isJson(general.orthogonalprojection) ? general.orthogonalprojection : {}

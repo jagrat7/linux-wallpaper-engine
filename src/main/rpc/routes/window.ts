@@ -17,9 +17,11 @@ export const WindowHandlers = WindowRpcs.toLayer({
       await shell.openExternal(url)
       return { success: true }
     }),
-  'window.chooseFolder': () =>
+  'window.choosePath': ({ files }) =>
     Effect.promise(async () => {
-      const options = { properties: ['openDirectory' as const] }
+      const options = files
+        ? { properties: ['openFile' as const], filters: [files] }
+        : { properties: ['openDirectory' as const] }
       const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
       const result = await (win
         ? dialog.showOpenDialog(win, options)

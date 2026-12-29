@@ -3,8 +3,12 @@ import { Switch } from '@/components/ui/switch'
 import { SelectControl } from '@/components/settings/controls/select-control'
 import { SliderControl } from '@/components/settings/controls/slider-control'
 import { ColorControl } from '@/components/settings/controls/color-control'
+import { isPropertyOn } from '@/lib/property-list'
+import { propertyWords } from '@/lib/property-text'
 import { cleanLabel, hexToPropertyColor, propertyColorToHex } from '@/lib/utils'
 import type { WallpaperProperty } from '@wallpaperx/contracts/wallpaper'
+import { FileControl } from './file-control'
+import { ShortcutControl } from './shortcut-control'
 
 interface PropertyControlProps {
   property: WallpaperProperty
@@ -19,7 +23,7 @@ export function PropertyControl({ property, value, onChange }: PropertyControlPr
     case 'bool':
       return (
         <Switch
-          checked={value !== '0' && value !== 'false' && value !== ''}
+          checked={isPropertyOn(value)}
           onCheckedChange={(checked) => onChange(checked ? '1' : '0')}
         />
       )
@@ -66,6 +70,20 @@ export function PropertyControl({ property, value, onChange }: PropertyControlPr
           value={value}
           onChange={(e) => onChange(e.target.value)}
           className="h-8 w-36 text-xs"
+        />
+      )
+
+    case 'scenetexture':
+    case 'file':
+    case 'directory':
+      return <FileControl property={property} value={value} onChange={onChange} />
+
+    case 'usershortcut':
+      return (
+        <ShortcutControl
+          name={propertyWords(cleanLabel(property.text, property.name))}
+          value={value}
+          onChange={onChange}
         />
       )
 

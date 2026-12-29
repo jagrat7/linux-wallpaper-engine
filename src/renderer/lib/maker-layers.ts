@@ -114,8 +114,10 @@ export function pasteEffects(document: MakerDocument, id: number, effects: Maker
       : {
           ...effect,
           bindings: Object.fromEntries(
-            Object.entries(effect.bindings).filter(([, binding]) =>
-              known.has(makerBindingName(binding)),
+            Object.entries(effect.bindings).filter(
+              ([, binding]) =>
+                known.has(makerBindingName(binding)) ||
+                (typeof binding === 'object' && 'type' in binding && binding.type === 'system'),
             ),
           ),
         },

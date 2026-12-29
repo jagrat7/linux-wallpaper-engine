@@ -40,7 +40,7 @@ import { VideoNumber } from './video-number'
 const renderAtom = runtime.fn((input: MakerVideoInput) =>
   Stream.unwrap(stream('maker.renderVideo', input)),
 )
-const chooseFolderAtom = rpcMutation('window.chooseFolder')
+const chooseFolderAtom = rpcMutation('window.choosePath')
 const openFolderAtom = rpcMutation('window.openExternal')
 
 /** What the last video was rendered with; its size comes from the project. */
@@ -312,7 +312,7 @@ export function VideoDialog({
                       title="Choose a folder"
                       aria-label="Choose a folder"
                       onClick={async () => {
-                        const { path } = await chooseFolder()
+                        const { path } = await chooseFolder({})
                         if (path) change({ folder: path })
                       }}
                     />

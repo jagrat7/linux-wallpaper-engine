@@ -148,6 +148,7 @@ export class MakerService extends Context.Service<
           canRunEvents: accepts.includes('animation-events'),
           videoFormats: encoders && videoFormats(encoders),
           canPlayWeb: accepts.includes('local-web'),
+          canPlayMedia: accepts.includes('scene-media'),
           projects,
         } satisfies MakerSnapshot
       })

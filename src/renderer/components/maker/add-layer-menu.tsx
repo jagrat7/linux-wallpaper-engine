@@ -15,6 +15,7 @@ import {
   Spline,
   Square,
   Type,
+  Video,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
@@ -81,6 +82,10 @@ export function AddLayerMenu({ onAdd, addingImage, browse }: AddLayerMenuProps) 
           <DropdownMenuItem onClick={() => add('image')}>
             <ImageIcon className="size-4" />
             Picture
+          </DropdownMenuItem>
+          <DropdownMenuItem onClick={() => add('video')}>
+            <Video className="size-4" />
+            Video
           </DropdownMenuItem>
           <DropdownMenuItem onClick={() => add('model')}>
             <Box className="size-4" />

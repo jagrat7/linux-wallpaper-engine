@@ -230,20 +230,27 @@ describe('an opened wallpaper', () => {
       'Color follows the wallpaper’s setting “tint”. That link can’t be changed here.',
       'Opacity is animated in a way that can’t be edited here. It plays as made.',
     ])
-    expect(document.source?.limits).toEqual([
-      'The setting “Art” picks a picture and can’t be edited here.',
+    expect(document.source?.limits).toEqual([])
+    expect(document.properties.map(({ name }) => name)).toEqual([
+      'heading',
+      'mode',
+      'art',
+      'glow',
+      'tint',
     ])
-    expect(document.properties.map(({ name }) => name)).toEqual(['mode', 'glow', 'tint'])
     expect(document.scene?.bindings).toEqual({ bloom: 'glow' })
   })
 
   it('keeps every setting’s place and conditions when one is renamed or removed', async () => {
     const { document, write } = await open()
-    const [, glow, tint] = document.properties
     const { project } = write({
       ...document,
       title: 'Dusk copy',
-      properties: [{ ...glow, text: 'Bloom' }, tint],
+      properties: document.properties.flatMap((property) =>
+        property.name === 'mode'
+          ? []
+          : [property.name === 'glow' ? { ...property, text: 'Bloom' } : property],
+      ),
     })
     const { mode: _mode, ...rest } = (PROJECT.general as { properties: Json }).properties
     expect(project.title).toBe('Dusk copy')
@@ -524,7 +531,7 @@ describe('an opened wallpaper', () => {
       return [document.source, write({ ...document, width: 2560 }).scene.general] as const
     }
     expect(await sized({ auto: true })).toMatchObject([
-      { limits: [expect.anything(), expect.stringContaining('fits the screen')] },
+      { limits: [expect.stringContaining('fits the screen')] },
       { orthogonalprojection: { width: 2560, height: 1080 } },
     ])
     expect(await sized(null)).toMatchObject([{ fixedSize: true }, { orthogonalprojection: null }])

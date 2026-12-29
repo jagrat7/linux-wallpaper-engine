@@ -91,6 +91,7 @@
     "@wallpaperx/contracts": "workspace:*",
     "@wallpaperx/maker-particles": "workspace:*",
     "@wallpaperx/maker-path": "workspace:*",
+    "@wallpaperx/maker-settings": "workspace:*",
     "@wallpaperx/provider-setup": "workspace:*",
     "@wallpaperx/wallpaper-key": "workspace:*",
     "@wallpaperx/workshop-cursor": "workspace:*",

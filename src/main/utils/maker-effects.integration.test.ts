@@ -458,6 +458,7 @@ void main() {
       canDrawParticles: false,
       videoFormats: null,
       canPlayWeb: false,
+      canPlayMedia: false,
       projects: [],
     })
     const body = JSON.stringify({ document: own({}), files: draft })

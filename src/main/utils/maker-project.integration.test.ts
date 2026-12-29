@@ -205,6 +205,7 @@ const requestPreview = (id: string, ready: Promise<unknown> = Promise.resolve(),
       canRunEvents: help.includes('animation-events'),
       videoFormats: null,
       canPlayWeb: help.includes('local-web'),
+      canPlayMedia: help.includes('scene-media'),
       projects: [],
     }
   })
@@ -367,6 +368,7 @@ async function testScripts(id: string, document: MakerDocument) {
     canRunEvents: false,
     videoFormats: null,
     canPlayWeb: false,
+    canPlayMedia: false,
     projects: [],
   })
   const response = await makerPreviewResponse(
@@ -1208,6 +1210,7 @@ describe('scene project generator', () => {
         canRunEvents: false,
         videoFormats: null,
         canPlayWeb: false,
+        canPlayMedia: false,
         projects: [],
       }))
       return response.text()

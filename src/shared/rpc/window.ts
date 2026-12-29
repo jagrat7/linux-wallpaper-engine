@@ -11,8 +11,17 @@ export const WindowRpcs = RpcGroup.make(
     },
     success: Success,
   }),
-  // The system folder picker; null when it is cancelled
-  Rpc.make('window.chooseFolder', {
+  // The system picker for a folder, or for a file ending in one of `files.extensions` (without the
+  // dot, `*` for any); null when it is cancelled
+  Rpc.make('window.choosePath', {
+    payload: {
+      files: Schema.optional(
+        Schema.Struct({
+          name: Schema.String,
+          extensions: Schema.mutable(Schema.Array(Schema.String)),
+        }),
+      ),
+    },
     success: Schema.Struct({ path: Schema.NullOr(Schema.String) }),
   }),
 )

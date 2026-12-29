@@ -1,10 +1,11 @@
 import { useRef } from 'react'
 import {
   MAKER_BLEND_MODES,
-  MAKER_FONTS,
+  MAKER_FONT_EXTENSIONS,
   MAKER_PARTICLE_VALUES,
   isMakerGroup,
   isMakerLayerTurnable,
+  makerBindingName,
   makerLayerEffects,
   makerRig,
   type MakerDocument,
@@ -17,6 +18,7 @@ import { Textarea } from '@/components/ui/textarea'
 import type { MakerChange } from '@/hooks/use-maker-editor'
 import {
   MAKER_PARTICLE_OPTIONS,
+  bindingCondition,
   canHaveBones,
   hasMaterial,
   changeLayer,
@@ -33,6 +35,13 @@ import {
   toggleCaptionInput,
   type LayerPart,
 } from '@/lib/maker'
+import {
+  fontOptions,
+  importFont,
+  setTextureSource,
+  sourceOptions,
+  sourceValue,
+} from '@/lib/maker-media'
 import { cn, hexToPropertyColor, propertyColorToHex } from '@/lib/utils'
 import { BoneSettings } from './bone-settings'
 import { EffectSettings } from './effect-settings'
@@ -42,6 +51,7 @@ import { PuppetAnimations } from './puppet-animations'
 import { ExposeToggle } from './expose-toggle'
 import { FontEffectSettings } from './font-effect-settings'
 import { Limits } from './limits'
+import { ImportButton } from './import-button'
 import { InspectorRow } from './inspector-row'
 import { LightSettings } from './light-settings'
 import { PANEL_FIELD } from './number-field'
@@ -49,6 +59,7 @@ import { TextLayoutSettings, type TextLayer } from './text-layout-settings'
 import { PictureMaterial } from './picture-material'
 import { NameField } from './name-field'
 import { ParticleEditor } from './particle-editor'
+import { SoundSettings } from './sound-settings'
 import { SwitchRow } from './switch-row'
 import { ValueSlider } from './value-slider'
 
@@ -75,16 +86,21 @@ const IMAGE_VALUES = [
 // Wallpaper Engine draws no text bigger than this
 const MAX_POINT_SIZE = 256
 
-// The Shown select's values: always, `<dropdown>=<choice>`, a new choice `<dropdown>=`, or a
-// new dropdown `=`
+// The Shown select's values: always, `<dropdown>=<choice>`, a new choice `<dropdown>=`, a new
+// dropdown `=`, or a checkbox `@<checkbox>`
 const ALWAYS = 'always'
+// The Shows select's value for a layer that shows what it came with
+const OWN = 'own'
 
 const shownValue = (layer: MakerLayer): string => {
   const binding = layer.bindings?.visible
-  return typeof binding === 'object' ? `${binding.name}=${binding.condition}` : ALWAYS
+  if (!binding) return ALWAYS
+  const condition = bindingCondition(binding)
+  const name = makerBindingName(binding)
+  return condition === undefined ? `@${name}` : `${name}=${condition}`
 }
 
-/** Always, or while a choice of one of the wallpaper's dropdowns is picked, or a new one. */
+/** Always, or while a choice of one of the wallpaper's dropdowns, or a new one, is picked, or a checkbox is on. */
 const shownOptions = (document: MakerDocument) => [
   { label: 'Always', value: ALWAYS },
   ...document.properties.flatMap((property) =>
@@ -96,7 +112,9 @@ const shownOptions = (document: MakerDocument) => [
           })),
           { label: `${property.text}: new choice`, value: `${property.name}=` },
         ]
-      : [],
+      : property.type === 'bool'
+        ? [{ label: `${property.text} is on`, value: `@${property.name}` }]
+        : [],
   ),
   { label: 'New dropdown in settings', value: '=' },
 ]
@@ -129,7 +147,7 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
   if (typeof part === 'number') {
     const instance = makerLayerEffects(layer).find(({ id }) => id === part)
     return instance ? (
-      <EffectSettings layerId={layer.id} instance={instance} change={change} />
+      <EffectSettings document={document} layerId={layer.id} instance={instance} change={change} />
     ) : null
   }
 
@@ -149,6 +167,31 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
           />
         )}
       </InspectorRow>
+      {(layer.kind === 'solid' ||
+        (layer.kind === 'image' && layer.texture !== undefined && !layer.puppet)) && (
+        <InspectorRow label="Shows">
+          {(labelId) => (
+            <SelectControl
+              options={[
+                { label: layer.kind === 'solid' ? 'Its color' : 'Its own picture', value: OWN },
+                ...sourceOptions(document),
+              ]}
+              value={sourceValue(layer.bindings?.texture) ?? OWN}
+              labelledBy={labelId}
+              onChange={(value) =>
+                change((current) =>
+                  setTextureSource(
+                    current,
+                    { layerId: layer.id },
+                    value === OWN ? undefined : value,
+                  ),
+                )
+              }
+              triggerClassName={cn(PANEL_FIELD, 'h-7 w-full max-w-none text-xs')}
+            />
+          )}
+        </InspectorRow>
+      )}
       {layer.kind === 'path' && <PathSettings path={layer} change={change} />}
       {isMakerLayerTurnable(layer) && !locked && (
         <FollowSettings layer={layer} document={document} change={change} />
@@ -341,7 +384,7 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
           <InspectorRow label="Font">
             {(labelId) => (
               <SelectControl
-                options={MAKER_FONTS}
+                options={fontOptions(document, layer.font)}
                 value={layer.font}
                 labelledBy={labelId}
                 onChange={(font) =>
@@ -353,6 +396,12 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
               />
             )}
           </InspectorRow>
+          <ImportButton
+            label="Import font"
+            target="font"
+            accept={MAKER_FONT_EXTENSIONS}
+            onImport={(font) => change((current) => importFont(current, layer.id, font))}
+          />
           {!layer.outline && layer.blur === undefined && !layer.shadow && (
             <SwitchRow
               label="Smooth scaling"
@@ -503,41 +552,12 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
         </>
       )}
       {layer.kind === 'sound' && (
-        <>
-          <p className="text-muted-foreground px-1 pb-1 text-xs">The preview plays no sound</p>
-          <InspectorRow label="Loop">
-            {(labelId) => (
-              <Switch
-                checked={layer.loop}
-                onCheckedChange={(loop) =>
-                  update('loop', (current) =>
-                    current.kind === 'sound' ? { ...current, loop } : current,
-                  )
-                }
-                aria-labelledby={labelId}
-                className="ml-auto"
-              />
-            )}
-          </InspectorRow>
-          <InspectorRow label="Volume">
-            {(labelId) => (
-              <ValueSlider
-                min={0}
-                max={1}
-                step={0.01}
-                floor={0}
-                ceiling={1}
-                value={layer.volume}
-                labelledBy={labelId}
-                onChange={(volume) =>
-                  update('volume', (current) =>
-                    current.kind === 'sound' ? { ...current, volume } : current,
-                  )
-                }
-              />
-            )}
-          </InspectorRow>
-        </>
+        <SoundSettings
+          layer={layer}
+          update={(field, edit) =>
+            update(field, (current) => (current.kind === 'sound' ? edit(current) : current))
+          }
+        />
       )}
 
       {isMakerGroup(layer) &&
@@ -580,7 +600,9 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
                     layer.id,
                     value === ALWAYS
                       ? undefined
-                      : { name: name || undefined, condition: condition || undefined },
+                      : value.startsWith('@')
+                        ? { checkbox: value.slice(1) }
+                        : { name: name || undefined, condition: condition || undefined },
                   ),
                 )
               }}

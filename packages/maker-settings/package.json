@@ -1,0 +1,13 @@
+{
+  "name": "@wallpaperx/maker-settings",
+  "version": "0.0.0",
+  "private": true,
+  "description": "How the settings a Create project offers are named in translations.",
+  "type": "module",
+  "exports": {
+    ".": "./src/maker-settings.ts"
+  },
+  "dependencies": {
+    "@wallpaperx/contracts": "workspace:*"
+  }
+}

@@ -86,7 +86,10 @@ export function WebProperties({
                     options={TYPES}
                     value={type}
                     labelledBy={labelId}
-                    onChange={(next) => change((current) => setPropertyType(current, next, name))}
+                    onChange={(next) => {
+                      const picked = TYPES.find(({ value: offered }) => offered === next)?.value
+                      if (picked) change((current) => setPropertyType(current, picked, name))
+                    }}
                     triggerClassName={`${FIELD} w-full max-w-none`}
                   />
                 )}

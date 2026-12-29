@@ -99,7 +99,7 @@ export async function pickImage(file: File, pointFilter = true): Promise<PickedI
 export async function pickSound(file: File): Promise<MakerImageInput> {
   const extension = file.name.slice(file.name.lastIndexOf('.')).toLowerCase()
   if (!MAKER_SOUND_EXTENSIONS.some((allowed) => allowed === extension)) {
-    throw new Error('Pick an MP3, OGG or WAV file')
+    throw new Error('Pick an MP3, OGG, WAV or FLAC file')
   }
   if (file.size === 0) throw new Error('That sound file is empty')
   return readImage(file)
@@ -141,29 +141,35 @@ export const inOrder = <T extends { id: number }>(items: T[], ids: string[]): T[
 const without = <V>(record: Record<string, V> | undefined, key: string): Record<string, V> =>
   Object.fromEntries(Object.entries(record ?? {}).filter(([entry]) => entry !== key))
 
-// A user property lives only as long as something is bound to it, and so does a dropdown's choice.
-// One an opened wallpaper came with stays, as what uses it may be something Create can't show
-const pruneProperties = (document: MakerDocument): MakerDocument => {
+/** The dropdown choice a binding is for. */
+export const bindingCondition = (binding: MakerBinding): string | undefined =>
+  typeof binding === 'object' && 'condition' in binding ? binding.condition : undefined
+
+const documentBindings = (document: MakerDocument): MakerBinding[] => [
+  ...Object.values(document.scene?.bindings ?? {}),
+  ...document.layers.flatMap((layer) => [
+    ...Object.values(layer.bindings ?? {}),
+    ...makerLayerEffects(layer).flatMap((effect) => Object.values(effect.bindings ?? {})),
+  ]),
+]
+
+// A user property lives only as long as something is bound to it, and so does a dropdown's choice,
+// except those added on their own. One an opened wallpaper came with stays too, as what uses it may
+// be something Create can't show
+export const pruneProperties = (document: MakerDocument): MakerDocument => {
   // A web page reads its settings itself, so nothing here says which it uses
   if (document.media) return document
-  const bindings = [
-    ...Object.values(document.scene?.bindings ?? {}),
-    ...document.layers.flatMap((layer) => [
-      ...Object.values(layer.bindings ?? {}),
-      ...makerLayerEffects(layer).flatMap((effect) => Object.values(effect.bindings ?? {})),
-    ]),
-  ]
+  const bindings = documentBindings(document)
   const bound = new Set(bindings.map(makerBindingName))
   const kept = new Set(document.source?.properties)
   const chosen = (name: string, value: string) =>
     bindings.some(
-      (binding) =>
-        typeof binding === 'object' && binding.name === name && binding.condition === value,
+      (binding) => makerBindingName(binding) === name && bindingCondition(binding) === value,
     )
   return {
     ...document,
     properties: document.properties.flatMap((property) => {
-      if (kept.has(property.name)) return [property]
+      if (property.standalone || kept.has(property.name)) return [property]
       if (!bound.has(property.name)) return []
       if (property.type !== 'combo') return [property]
       const options = property.options?.filter(({ value }) => chosen(property.name, value)) ?? []
@@ -175,10 +181,21 @@ const pruneProperties = (document: MakerDocument): MakerDocument => {
   }
 }
 
+/** The user properties that start as what follows them is set. Whether a layer shows sets none. */
+export const boundProperties = (document: MakerDocument): ReadonlySet<string> => {
+  const layers = document.layers.map((layer) => ({
+    ...layer,
+    bindings: without(layer.bindings, 'visible'),
+  }))
+  return new Set(documentBindings({ ...document, layers }).map(makerBindingName))
+}
+
 // A user property name no other uses: `base`, else `base_2`, `base_3` and so on
-const freeName = (document: MakerDocument, base: string): string => {
+export const freeName = (document: MakerDocument, base: string): string => {
+  // The wallpaper's own scheme color has a place among the settings too
   const taken = new Set([
-    ...document.properties.map((userProperty) => userProperty.name),
+    'schemecolor',
+    ...document.properties.map(({ name }) => name),
     ...(document.source?.properties ?? []),
   ])
   let name = base
@@ -199,11 +216,17 @@ export const changeLayer = (
 export type EffectLayerKind = 'composition' | 'screen' | 'canvas'
 
 /** What the Add menu makes: a kind of layer, or one for effects. */
-export type NewLayerKind = MakerLayerKind | EffectLayerKind
+export type NewLayerKind = MakerLayerKind | EffectLayerKind | 'video'
 
 /** What a layer was added as: its kind, or a layer for effects for a picture without one. */
 export const layerKind = (layer: MakerLayer): NewLayerKind =>
-  layer.kind === 'image' && isMakerComposition(layer) ? (layer.covers ?? 'composition') : layer.kind
+  layer.kind !== 'image'
+    ? layer.kind
+    : isMakerComposition(layer)
+      ? (layer.covers ?? 'composition')
+      : layer.video
+        ? 'video'
+        : 'image'
 
 /** The group a layer is in, if it is in one. In an opened wallpaper it can be any other layer. */
 export const layerGroup = (layer: MakerLayer): number | undefined => layer.parent
@@ -404,24 +427,39 @@ export function moveLayer(
   }
 }
 
+// Nothing while no player says what is playing
+const songScript = `let song = ''
+
+export function mediaPropertiesChanged(event) {
+  song = [event.title, event.artist].filter(Boolean).join(' - ')
+}
+
+export function update() {
+  return song
+}`
+
 const clockScript = `export function update() {
   const now = new Date()
   return [now.getHours(), now.getMinutes(), now.getSeconds()]
     .map(value => String(value).padStart(2, '0')).join(':')
 }`
 
-export const addTextLayer = (document: MakerDocument, preset?: string): MakerDocument => ({
+/** Captions that come with a script on their text, by what the asset browser calls them. */
+const TEXT_PRESETS = new Map([
+  ['clock', { name: 'Clock', text: '00:00:00', scripts: { text: clockScript } }],
+  ['song', { name: 'Song', text: 'Title - Artist', scripts: { text: songScript } }],
+])
+
+export const addTextLayer = (document: MakerDocument, preset = ''): MakerDocument => ({
   ...document,
   layers: [
     ...document.layers,
     {
       kind: 'text',
       id: nextMakerId(document),
-      name: preset === 'clock' ? 'Clock' : 'Caption',
       visible: true,
       origin: [document.width / 2, document.height / 2],
-      text: preset === 'clock' ? '00:00:00' : 'Caption',
-      ...(preset === 'clock' && { scripts: { text: clockScript } }),
+      ...(TEXT_PRESETS.get(preset) ?? { name: 'Caption', text: 'Caption' }),
       font: MAKER_FONTS[0].value,
       pointSize: defaultTextSize(document),
       color: '1 1 1',
@@ -777,7 +815,8 @@ function setValue<S extends MakerSceneSettings>(
       values: value === property.default ? rest : { ...rest, [property.key]: value },
     }
   })
-  const bound = owner.settings.bindings?.[property.key]
+  // A slot's own picture is what shows until a user picks another, so theirs stays empty
+  const bound = property.control !== 'texture' && owner.settings.bindings?.[property.key]
   return bound ? setUserValue(next, makerBindingName(bound), propertyValue(value)) : next
 }
 
@@ -934,23 +973,24 @@ export function removeUserProperty(document: MakerDocument, name: string): Maker
   })
 }
 
-/** What a setting of each type starts as. */
-const NEW_SETTINGS: { [Type in MakerUserProperty['type']]: Partial<MakerUserProperty> } = {
+/** What a web project's setting of each type starts as. */
+const NEW_SETTINGS = {
   bool: { value: '1' },
   slider: { value: '50', min: 0, max: 100, step: 1 },
   color: { value: '1 1 1' },
   combo: { value: 'option1', options: [{ label: 'Option 1', value: 'option1' }] },
   textinput: { value: '' },
-}
+} satisfies Partial<Record<MakerUserProperty['type'], Partial<MakerUserProperty>>>
+/** The types a web project's setting can have here. */
+export type WebSettingType = keyof typeof NEW_SETTINGS
 
 /** Adds a setting to a web project, or changes the type of the one `name`, which resets its value. */
 export function setPropertyType(
   document: MakerDocument,
-  type: MakerUserProperty['type'],
+  type: WebSettingType,
   name?: string,
 ): MakerDocument {
   const made = (base: Pick<MakerUserProperty, 'name' | 'text' | 'source'>) => ({
-    value: '',
     ...base,
     ...NEW_SETTINGS[type],
     type,
@@ -1036,19 +1076,20 @@ export function toggleCaptionInput(document: MakerDocument, layerId: number): Ma
 
 /**
  * Shows a layer only while a dropdown in the wallpaper's settings has one of its choices
- * picked, or always when `when` is absent. Without a `condition` the layer gets a new choice of
+ * picked or a `checkbox` is on, or always when `when` is absent. Without a `condition` the layer gets a new choice of
  * its own, named after it, and without a `name` a new dropdown too. Choices no layer uses go.
  */
 export function showLayerWhen(
   document: MakerDocument,
   layerId: number,
-  when?: { name?: string; condition?: string },
+  when?: { name?: string; condition?: string } | { checkbox: string },
 ): MakerDocument {
   const layer = document.layers.find(({ id }) => id === layerId)
   if (!layer) return document
   let next = document
   let binding: MakerBinding | undefined
-  if (when) {
+  if (when && 'checkbox' in when) binding = when.checkbox
+  else if (when) {
     const name = when.name ?? freeName(document, 'choice')
     if (!when.name) {
       next = {
@@ -1580,9 +1621,9 @@ export function isLayerShown(document: MakerDocument, layer: MakerLayer): boolea
   const group = document.layers.find(({ id }) => id === layerGroup(layer))
   if (group && !isLayerShown(document, group)) return false
   const binding = layer.bindings?.visible
-  if (!layer.visible || typeof binding !== 'object') return layer.visible
-  const property = document.properties.find(({ name }) => name === binding.name)
-  return !property || property.value === binding.condition
+  if (!layer.visible || !binding) return layer.visible
+  const property = document.properties.find(({ name }) => name === makerBindingName(binding))
+  return !property || property.value === (bindingCondition(binding) ?? '1')
 }
 
 /** Whether a layer covers the screen or the canvas, so it has no place of its own. */

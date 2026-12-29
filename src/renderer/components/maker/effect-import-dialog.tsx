@@ -14,7 +14,7 @@ import { Input } from '@/components/ui/input'
 import { isElectronRenderer } from '@/lib/platform'
 import { rpcMutation } from '@/lib/rpc'
 
-const chooseFolderAtom = rpcMutation('window.chooseFolder')
+const chooseFolderAtom = rpcMutation('window.choosePath')
 
 interface EffectImportDialogProps {
   /** Finds effects in a folder, or without one in the installed Workshop items. */
@@ -82,7 +82,7 @@ export function EffectImportDialog({ find, onImport, onClose }: EffectImportDial
             variant="outline"
             disabled={!isElectronRenderer()}
             onClick={async () => {
-              const { path } = await chooseFolder()
+              const { path } = await chooseFolder({})
               if (path) await look(path)
             }}
           >

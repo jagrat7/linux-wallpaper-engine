@@ -12,12 +12,14 @@ import {
   Sparkles,
   Square,
   Type,
+  Video,
 } from 'lucide-react'
 import type { NewLayerKind } from '@/lib/maker'
 
 /** The icon the editor shows for each kind of layer. */
 export const LAYER_ICONS = {
   image: ImageIcon,
+  video: Video,
   model: Box,
   solid: Square,
   text: Type,

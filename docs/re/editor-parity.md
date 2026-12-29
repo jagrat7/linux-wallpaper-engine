@@ -38,6 +38,8 @@ The full list from the December 2026 parity review: open items first, then partl
 | 28 | Light, reflections and native blending on pictures | [x] For pictures with a material of their own; see [Picture materials](#picture-materials). [ ] Puppets keep the material they came with |
 | 29 | Quick Effects from the library | [x] 11 of the 12 presets; see [Quick effects and depth maps](#quick-effects-and-depth-maps). [ ] Reactive fog |
 | 30 | Generated depth maps | [x] With the model in the user's own install |
+| 31 | Every type of user setting, layout between them, conditions and translations, in Create and in the library | [x] See [User settings](#user-settings) |
+| 32 | Your own fonts, videos as pictures, every way a sound layer plays, and album covers | [x] See [Media](#media). Album covers and the sound modes need a renderer that lists `scene-media` |
 | — | Scene gravity and wind | Left out on purpose; see [Decision: scene gravity and wind](#decision-scene-gravity-and-wind) |
 
 Fixes made along the way: layer Y positions now match the renderer (#240), and the app warns when the renderer on your PATH is too old (#246).
@@ -276,6 +278,38 @@ Font effects are part of the text object, not layer effects, and any of them tur
 A text with effects or a blend mode is drawn into a layer of its own, `padding` pixels larger than the text on each side, and that layer goes through the same effect passes as a picture's (`FUN_140254d80`, `FUN_140253e50`). The layer starts as a see-through copy of what is behind the text (`composelayer_clearalpha.json`), or cleared to `backgroundcolor` with an opaque background (`FUN_140253d10`). Both the text into the layer and the layer into the scene use plain translucent blending (`0x140099eb0`, `0x140254660`), so half see-through text gets fainter once it has an effect.
 
 Still missing, in the editor and the renderer: `backgroundbrightness`, which only HDR scenes use. The renderer does not kern. The editor has no switch for `msdf` alone, as it can't scale a caption.
+
+## User settings
+
+**Create → User properties** lists the settings people get, in order. **Add setting** offers every type Wallpaper Engine 2.9 has for a scene. `file` and `directory` are for web wallpapers, so they are not offered there, but the library shows them.
+
+| Setting | `project.json` | In the library |
+|---|---|---|
+| Picture or video | `scenetexture` | Picks a file, which the renderer crops to the layer |
+| Shortcut | `usershortcut` | Picks an app, file, folder, website or command. Only what the user assigns ever opens: the renderer ignores one a wallpaper or a preset holds, and a script can open one per click |
+| File, folder | `file`, `directory` | Picks one. A page gets a file's path URL-encoded, and a folder's files one at a time or all at once, by its fetch mode |
+| Group, group end | `group`, `groupend` | Folds what is between them |
+| Title, description | `title`, `text` with `alerttype` | Markdown (bold, italic, strikethrough, links) as text. HTML is never rendered: older wallpapers' tags are dropped |
+| Image | `image` in `assets/`, `alignment`, `url` | At most 1000 × 1000 pixels and 1 MB |
+| Divider | `divider` with `style`, `color` or `hue` | All 22 styles are read. They are drawn as eight looks, not copies of Wallpaper Engine's |
+
+Any of them can have a `condition`. It is read by a small parser with the operators Wallpaper Engine allows, never run as code, and one it cannot read is ignored (`src/renderer/lib/property-condition.ts`). String methods, `.length` and indexes, which Wallpaper Engine's parser also takes, are not read. No installed wallpaper uses them.
+
+**Translations** edits the texts in any of Wallpaper Engine's 38 languages, takes its own phrases where it has one, and copies and pastes all languages in its format. They are written to `general.localization` under `user_...` tokens. The library shows the system's language, then English.
+
+Still open:
+
+- A web page is told what is in a folder when the wallpaper starts or the folder changes, not when a file is added to it later.
+- `applyGeneralSettings`, which tells scripts the user's language.
+
+## Media
+
+- **Fonts.** A caption's **Import font** copies a TTF or OTF into the project's `fonts/` folder. `maker.json` lists them, so every caption can use them.
+- **Videos.** An MP4 becomes a picture layer, and effects work on it. The texture is the MP4 file itself behind a `.tex` header with flag `0x20` ([tex.md](formats/tex.md)). Create writes it as `TEXB0003`, which Wallpaper Engine 2.8 and every linux-wallpaperengine play. Version 1.4.0 and older cannot play the `TEXB0004` ones newer Workshop wallpapers have. Video textures have no sound, as in Wallpaper Engine.
+- **Sounds.** A layer holds several files and plays one of them, picked at random, each time. It loops, plays once, or plays again after a random pause between `mintime` and `maxtime` seconds. It can start silent and wait for a script's `play()`, and a mono file can come from where the layer is. The rules are those in [Wallpaper Engine's guide](https://docs.wallpaperengine.io/en/scene/assets/sound.html). How fast a sound fades with distance is our reading of `attenuation` and `mindistance` as the usual inverse law, not checked against Wallpaper Engine. Older renderers play every file at once, from the start.
+- **What a picture shows.** A picture, a solid color or an effect's picture slot can show the cover of the music playing or the one before it (`{ name: "$mediaThumbnail", type: "system" }`), a picture setting (its key), or the icon of a shortcut setting (`{ name, type: "usershortcut" }`). It is written to `usertextures`, beside the slot's own texture, which shows while there is nothing else. A solid color then takes the place of Wallpaper Engine's Solid Placeholder. The **Album cover** and **Song** presets come ready made.
+
+**Mute in editor** is left out, since Create's preview never plays sound.
 
 ## Decision: scene gravity and wind
 

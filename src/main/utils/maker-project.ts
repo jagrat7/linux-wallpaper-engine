@@ -48,7 +48,7 @@ import {
   type MakerRig,
   type MakerSceneSettings,
   type MakerSnapshot,
-  type MakerUserProperty,
+  type MakerTextureSource,
   type MakerValue,
 } from '@wallpaperx/contracts/maker'
 import {
@@ -63,6 +63,7 @@ import {
 } from '@wallpaperx/contracts/maker-animation'
 import { type MakerParticleLinks } from '@wallpaperx/contracts/maker-particles'
 import { movableParticlePoints } from '@wallpaperx/maker-particles'
+import { PROPERTY_LAYOUT_TYPES, WALLPAPER_LANGUAGES } from '@wallpaperx/contracts/wallpaper'
 import { followedPath, followPose, pathHandles } from '@wallpaperx/maker-path'
 import { Schema } from 'effect'
 import type { ChildProcess } from 'node:child_process'
@@ -90,6 +91,8 @@ import {
   writeParticleSheet,
   type ParticleSheetFile,
 } from './maker-particles'
+import { projectSettings } from './maker-properties'
+import { parseProjectProperties } from './wallpaper-properties'
 import { writeMdl } from './mdl-writer'
 import { skeletonFile, skeletonModel, skeletonRig } from './skeleton'
 import { joinChannels } from './tex'
@@ -147,6 +150,14 @@ export const MAKER_TEXTURE_SETTINGS = {
   nonpoweroftwo: true,
 }
 
+// How a picture's material draws, whatever its shader
+const FLAT_PASS = {
+  blending: 'translucent',
+  cullmode: 'nocull',
+  depthtest: 'disabled',
+  depthwrite: 'disabled',
+}
+
 // Keys in alphabetical order at every level, as the editor saves them
 const sorted = (value: unknown): unknown => {
   if (Array.isArray(value)) return value.map(sorted)
@@ -185,6 +196,17 @@ const captionText = (text: string) => text.replaceAll(' ', '\t')
 // A literal, or the `{ user, value }` wrapper when a user property drives the field
 const bound = (value: MakerValue, binding: MakerBinding | undefined, known: ReadonlySet<string>) =>
   binding && known.has(makerBindingName(binding)) ? { user: binding, value } : value
+
+/** What a slot shows in place of its own texture, if that is still among the wallpaper's settings. */
+const textureSource = (
+  binding: MakerBinding | undefined,
+  known: ReadonlySet<string>,
+): MakerTextureSource | undefined =>
+  binding &&
+  (typeof binding === 'string' || !('condition' in binding)) &&
+  (known.has(makerBindingName(binding)) || makerBindingName(binding).startsWith('$media'))
+    ? binding
+    : undefined
 
 /** Every scene option as scene.json's `general` block writes it, defaults included. */
 function sceneOptions(scene: MakerSceneSettings | undefined, known: ReadonlySet<string>) {
@@ -367,6 +389,7 @@ function effectObject(
     const combos: Record<string, number> = {}
     const constantshadervalues: Record<string, unknown> = {}
     const textures: Array<string | null> = [...(pass.textures ?? [])]
+    const usertextures: Array<MakerTextureSource | null> = []
     for (const property of definition.properties) {
       if (!property.passes.includes(passIndex)) continue
       if (property.target === 'combo') {
@@ -375,6 +398,12 @@ function effectObject(
       } else if (property.control === 'texture') {
         if (!isMakerPropertyActive(instance, definition, property)) continue
         const value = instance.values[property.key]
+        const source = textureSource(instance.bindings?.[property.key], known)
+        if (source) {
+          while (usertextures.length <= property.slot) usertextures.push(null)
+          usertextures[property.slot] = source
+          if (property.combo) combos[property.combo] = 1
+        }
         if (typeof value !== 'string' || value.length === 0) continue
         while (textures.length <= property.slot) textures.push(null)
         textures[property.slot] = value
@@ -396,6 +425,7 @@ function effectObject(
       // Pass ids follow the effect's own
       id: instance.id + 1 + passIndex,
       ...(textures.some((texture) => texture !== null) && { textures }),
+      ...(usertextures.length > 0 && { usertextures }),
     }
   })
 
@@ -476,11 +506,7 @@ function layerObject(
   // The editor leaves out fields at their defaults; a hidden or bound `visible` is not one. A
   // layer hidden in the editor stays hidden whichever dropdown choice is picked
   const shownWhen = layer.bindings?.visible
-  const visible = bound(
-    layer.visible,
-    typeof shownWhen === 'object' && !layer.visible ? undefined : shownWhen,
-    known,
-  )
+  const visible = bound(layer.visible, layer.visible ? shownWhen : undefined, known)
   const depth = 'parallaxDepth' in layer ? layer.parallaxDepth : undefined
   // The editor counts Y down from the top of the canvas and scene.json counts it up from the
   // bottom. A layer in a group sits relative to it, and the renderer adds the group's origin back
@@ -559,7 +585,7 @@ function layerObject(
     const solid = {
       ...base,
       ...(layer.alpha !== undefined && { alpha: bound(layer.alpha, layer.bindings?.alpha, known) }),
-      image: 'models/util/solidlayer.json',
+      image: modelStem === undefined ? 'models/util/solidlayer.json' : `models/${modelStem}.json`,
       size: vector(...layer.size),
       color: unitColor(layer.color),
     }
@@ -633,13 +659,19 @@ function layerObject(
   if (layer.kind === 'group' || layer.kind === 'kept') return base
 
   if (layer.kind === 'sound') {
-    // The renderer plays a sound whatever its `visible` says, so a muted one is left out. It
-    // plays `loop` over and over and anything else once, and reads the volume once
+    // The renderer plays a sound whatever its `visible` says, so a muted one is left out
     if (!layer.visible && layer.source === undefined) return null
     return {
       ...base,
-      playbackmode: layer.loop ? 'loop' : 'single',
-      sound: [layer.sound],
+      playbackmode: layer.pause ? 'random' : layer.loop ? 'loop' : 'single',
+      ...(layer.pause && { mintime: layer.pause[0], maxtime: layer.pause[1] }),
+      sound: [layer.sound, ...(layer.more ?? [])],
+      ...(layer.startSilent && { startsilent: true }),
+      ...(layer.spatial && {
+        spatialization: true,
+        attenuation: layer.spatial.attenuation,
+        mindistance: layer.spatial.near,
+      }),
       volume: layer.volume,
     }
   }
@@ -841,33 +873,16 @@ function linkParticles(
   if (dependencies.length > 0) object.dependencies = dependencies
 }
 
-function propertyEntry(property: MakerUserProperty, index: number) {
-  const base = { index, order: 100 + index, text: property.text, type: property.type }
-  if (property.type === 'bool') return { ...base, value: property.value === '1' }
-  if (property.type === 'combo')
-    return { ...base, options: property.options ?? [], value: property.value }
-  if (property.type !== 'slider') return { ...base, value: property.value }
-  return {
-    ...base,
-    fraction: true,
-    max: property.max ?? 1,
-    min: property.min ?? 0,
-    precision: 2,
-    step: property.step ?? 0.1,
-    value: Number(property.value),
-  }
-}
-
 /** A picture's material, with the surface map it reads if it has one. */
 function pictureMaterial(
   { flag, animated, material }: Extract<MakerLayer, { kind: 'image' }>,
   texture: string,
+  source: MakerTextureSource | undefined,
 ): { json: unknown; surface?: MakerSurface } {
   const base = {
-    blending: material?.blending ?? 'translucent',
-    cullmode: 'nocull',
-    depthtest: 'disabled',
-    depthwrite: 'disabled',
+    ...FLAT_PASS,
+    ...(material?.blending && { blending: material.blending }),
+    ...(source && { usertextures: [source] }),
   }
   if (flag) {
     const pass = {
@@ -992,18 +1007,45 @@ function generateProject(
       const effect = findMakerEffect(instance.effect, document.effects)
       for (const file of effect?.files ?? []) copies.set(file.to, file)
     }
+    const source = textureSource(layer.bindings?.texture, known)
+    if (layer.kind === 'solid' && source) {
+      // The editor's Solid Placeholder, as a material of the layer's own: white, in its colour
+      const stem = `layers/${layer.id}/placeholder`
+      models.set(layer.id, stem)
+      files.push(
+        {
+          path: `models/${stem}.json`,
+          data: makerJson({ material: `materials/${stem}.json`, solidlayer: true }),
+        },
+        {
+          path: `materials/${stem}.json`,
+          data: makerJson({
+            passes: [
+              {
+                ...FLAT_PASS,
+                shader: 'genericimage4',
+                textures: ['util/white'],
+                usertextures: [source],
+              },
+            ],
+          }),
+        },
+      )
+    }
     if (layer.kind === 'image' && layer.texture !== undefined) {
       // Copies share the pixels but their bones and motions are edited independently.
       const shared = materials.has(layer.texture)
-      const stem = shared ? `layers/${layer.id}/${layer.texture}` : layer.texture
+      const stem = shared || source ? `layers/${layer.id}/${layer.texture}` : layer.texture
       models.set(layer.id, stem)
-      const { json, surface } = pictureMaterial(layer, layer.texture)
+      const { json, surface } = pictureMaterial(layer, layer.texture, source)
       if (surface) surfaces.set(surface.to, surface)
       const material = makerJson(json)
       // A copy with settings of its own needs a material of its own too
-      const own = shared && !layer.puppet && materials.get(layer.texture) !== material
-      const file = `materials/${own ? stem : layer.texture}.json`
-      if (!shared) materials.set(layer.texture, material)
+      const alone =
+        !layer.puppet &&
+        (source !== undefined || (shared && materials.get(layer.texture) !== material))
+      const file = `materials/${alone ? stem : layer.texture}.json`
+      if (!shared && !source) materials.set(layer.texture, material)
       files.push({
         path: `models/${stem}.json`,
         data: makerJson({
@@ -1018,7 +1060,7 @@ function generateProject(
         files.push({ path: skeletonFile(stem), data: writeMdl(model) })
       }
       // A puppet keeps the material it came with, which adding it wrote
-      if ((shared && !own) || layer.puppet) continue
+      if ((shared && !alone) || layer.puppet) continue
       files.push({ path: file, data: material })
     }
     if (layer.kind === 'particle' && layer.system) {
@@ -1041,6 +1083,7 @@ function generateProject(
     }
   }
 
+  const settings = projectSettings(document.properties)
   const properties: Record<string, unknown> = {
     schemecolor: {
       order: 0,
@@ -1048,6 +1091,7 @@ function generateProject(
       type: 'color',
       value: document.schemeColor ?? '0 0 0',
     },
+    ...settings.properties,
   }
   // How many lights of each shape there are, which Wallpaper Engine picks its shaders by
   const lightconfig = Object.fromEntries(
@@ -1058,16 +1102,17 @@ function generateProject(
       return count > 0 ? [[shape, count]] : []
     }),
   )
-  document.properties.forEach((property, index) => {
-    properties[property.name] = propertyEntry(property, index)
-  })
   const audioReactive = document.layers.some((layer) =>
     makerLayerEffects(layer).some((effect) => Number(effect.values.AUDIOPROCESSING) > 0),
   )
 
   const project = {
     file: document.media?.file ?? 'scene.json',
-    general: { properties, ...(audioReactive && { supportsaudioprocessing: true }) },
+    general: {
+      properties,
+      ...(settings.localization && { localization: settings.localization }),
+      ...(audioReactive && { supportsaudioprocessing: true }),
+    },
     // Not written by the editor until a wallpaper is shared; this app's library shows it
     preview: previewFile(document),
     tags: ['Unspecified'],
@@ -1597,7 +1642,6 @@ export function bindDocument(
   const skeletons = document.layers.flatMap((layer) =>
     layer.kind === 'image' && layer.skeleton ? [layer.skeleton] : [],
   )
-  const materials = files.filter((file) => file.path.startsWith('materials/'))
   // It reads particle files once too, and the points of the paths they use
   const systems = document.layers.flatMap((layer) =>
     layer.kind === 'particle' && layer.system
@@ -1608,7 +1652,19 @@ export function bindDocument(
   const objects = scene.objects.map(
     ({ path: _path, pathquality: _quality, ...object }: Record<string, unknown>) => object,
   )
-  const shape = makerJson([{ ...scene, objects }, project.general, skeletons, materials, systems])
+  // What the settings hold matters to a scene, and not how they are listed
+  const settings = parseProjectProperties(project)
+    .filter(({ type }) => !PROPERTY_LAYOUT_TYPES.some((layout) => layout === type))
+    .map(({ name, type, value, options }) => [name, type, value, options?.map((o) => o.value)])
+  const materials = files.filter(({ path: name }) => /^(models|materials)\/.*\.json$/.test(name))
+  const shape = makerJson([
+    { ...scene, objects },
+    settings,
+    project.general.supportsaudioprocessing,
+    materials,
+    skeletons,
+    systems,
+  ])
   Object.assign(project.general.properties, properties)
   return {
     shape,
@@ -1786,6 +1842,7 @@ export interface StreamOptions {
 }
 
 const pointerStreams = new Map<string, Duplex>()
+const Phrases = Schema.Record(Schema.String, Schema.String)
 
 /**
  * Plays a project off screen and streams the frames it draws, for a live preview. The bytes
@@ -1952,6 +2009,19 @@ export async function makerPreviewResponse(
     return data
       ? new Response(data, { headers })
       : new Response('Wallpaper Engine has no such model', { status: 404, headers })
+  }
+  const language = url.searchParams.get('phrases')
+  if (language !== null) {
+    if (!WALLPAPER_LANGUAGES.some(({ value }) => value === language))
+      return new Response('No such language', { status: 400, headers })
+    // Wallpaper Engine's own words for settings, which it has in every language
+    const { install } = await snapshot()
+    const file = install && path.join(install.assetsDir, '../locale', `ui_${language}.json`)
+    const words: unknown = file && JSON.parse(await fs.readFile(file, 'utf8').catch(() => 'null'))
+    const phrases = Object.entries(Schema.is(Phrases)(words) ? words : {}).filter(
+      ([token, phrase]) => token.startsWith('ui_editor_properties_') && !/[<{]/.test(phrase),
+    )
+    return Response.json(Object.fromEntries(phrases), { headers })
   }
   const test = request.method === 'POST' && url.searchParams.has('draft')
   if (!test && request.method === 'POST') {
