@@ -1,10 +1,10 @@
 import {
   MAKER_SCENE_OPTIONS,
-  MAKER_SCENE_SECTIONS,
   isMakerPropertyActive,
   makerEffectValue,
   type MakerDocument,
 } from '@wallpaperx/contracts/maker'
+import { makerSceneSections } from '@wallpaperx/maker-space'
 import { Switch } from '@/components/ui/switch'
 import type { MakerChange } from '@/hooks/use-maker-editor'
 import { isBindable, setSceneValue, toggleSceneBinding } from '@/lib/maker'
@@ -14,21 +14,23 @@ import { PropertyRow } from './property-row'
 const ALL = { properties: MAKER_SCENE_OPTIONS }
 
 // Every row keeps the expose toggle's slot, so controls line up across sections
-const exposable = MAKER_SCENE_OPTIONS.some(isBindable)
+const exposable = MAKER_SCENE_OPTIONS.some((option) => isBindable(option))
 
 /** The scene's own options: bloom, background, camera, camera shake and parallax. */
 export function SceneSettings({
   document,
   change,
+  followsHdr,
 }: {
   document: MakerDocument
   change: MakerChange
+  followsHdr: boolean
 }) {
   const settings = document.scene ?? { values: {} }
 
   return (
     <div className="space-y-4">
-      {MAKER_SCENE_SECTIONS.map(({ title, toggle, options }) => {
+      {makerSceneSections(document.space !== undefined).map(({ title, toggle, options }) => {
         const shown = options.filter((option) => isMakerPropertyActive(settings, ALL, option))
         return (
           <InspectorSection
@@ -50,6 +52,7 @@ export function SceneSettings({
                 property={option}
                 settings={settings}
                 padTrailing={exposable}
+                followsHdr={followsHdr}
                 change={change}
                 set={(current, value) => setSceneValue(current, option, value)}
                 expose={(current) => toggleSceneBinding(current, title, option)}

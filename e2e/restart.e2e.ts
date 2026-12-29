@@ -18,11 +18,11 @@ test('a relaunch restores the surviving screen and forgets the dead one', async 
   process.kill(onB.pid, 'SIGKILL')
   await expect.poll(savedScreens).toEqual([{ screen: machine.screenA }])
   const footer = screen.getByRole('contentinfo')
-  await expect(footer).toContainText('1/2 active')
+  await expect(footer.getByRole('group', machine.screenB)).toContainText('No active wallpaper')
 
   // A backend on A that the app does not know of, as a crashed run leaves behind
   const leftover = machine.env.spawn(
-    `linux-wallpaperengine --screen-root ${machine.screenA} --bg ${machine.folderOf(aurora)}`,
+    `lovely --screen-root ${machine.screenA} --bg ${machine.folderOf(aurora)}`,
   )
 
   await app.restart()
@@ -34,7 +34,9 @@ test('a relaunch restores the surviving screen and forgets the dead one', async 
   const [restored] = machine.backendsOn(machine.screenA)
   expect(restored?.args).toEqual(onA.args)
   expect(machine.backendsOn(machine.screenB)).toEqual([])
-  await expect(footer.getByRole('button', aurora.title)).toBeVisible()
-  await expect(footer).toContainText('1/2 active')
+  await expect(
+    footer.getByRole('group', machine.screenA).getByRole('button', aurora.title),
+  ).toBeVisible()
+  await expect(footer.getByRole('group', machine.screenB)).toContainText('No active wallpaper')
   expect(savedScreens()).toEqual([{ screen: machine.screenA }])
 })

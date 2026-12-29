@@ -1,5 +1,5 @@
 // Renders every catalog effect once, alone and with its default settings, on a test picture
-// and records how linux-wallpaperengine handles it. Nothing is applied to a screen: each
+// and records how Lovely handles it. Nothing is applied to a screen: each
 // render is the renderer's headless screenshot mode.
 //
 //   bun dev/maker/sweep.ts [--effects 1 | --particles 1] [--only pulse,snow-1] [--keep <dir>]
@@ -39,12 +39,15 @@ const keep = flag('--keep')
 if (keep) mkdirSync(keep, { recursive: true })
 
 const scratch = mkdtempSync(join(tmpdir(), 'lwe-maker-sweep-'))
-const texture = encodeTex({
-  width: WIDTH,
-  height: HEIGHT,
-  rgba: testPicture(WIDTH, HEIGHT),
-  flags: TEX_FLAGS.clampUvs,
-})
+const picture = testPicture(WIDTH, HEIGHT)
+const encode = (rgba: Uint8Array) =>
+  encodeTex({ width: WIDTH, height: HEIGHT, rgba, flags: TEX_FLAGS.clampUvs })
+const texture = encode(picture)
+const otherTexture = encode(picture.map((value, index) => (index % 4 === 3 ? value : 255 - value)))
+
+// A second picture, for the effects that draw one plain colour until they are given one
+const OTHER = 'other'
+const INPUTS: Record<string, Record<string, string>> = { blendgradient: { texture_1: OTHER } }
 
 type Target = { effect: string } | { preset: string }
 
@@ -57,7 +60,7 @@ async function capture(name: string, target?: Target): Promise<Pixels> {
       id: nextMakerId(document),
       effect: target.effect,
       visible: true,
-      values: {},
+      values: INPUTS[target.effect] ?? {},
     })
   }
   if (target && 'preset' in target) {
@@ -72,6 +75,7 @@ async function capture(name: string, target?: Target): Promise<Pixels> {
   }
   await writeProject(projectDir, buildProject(document), assetsDir)
   writeFileSync(join(projectDir, 'materials/background.tex'), texture)
+  writeFileSync(join(projectDir, `materials/${OTHER}.tex`), otherTexture)
   const png = await renderProject({
     projectDir,
     assetsDir,
@@ -110,22 +114,38 @@ async function verdict(name: string, target: Target, visibleShare: number) {
   }
 }
 
+/** Runs `each` on every item, a few at once: a renderer mostly waits for its scene to settle. */
+async function sweep<A>(items: readonly A[], each: (item: A) => Promise<void>) {
+  const queue = [...items]
+  await Promise.all(
+    Array.from({ length: 4 }, async () => {
+      for (let item = queue.shift(); item; item = queue.shift()) await each(item)
+    }),
+  )
+}
+
 if (!flag('--particles')) {
-  for (const effect of MAKER_EFFECTS) {
-    if (only && !only.includes(effect.id)) continue
+  await sweep(MAKER_EFFECTS, async (effect) => {
+    if (only && !only.includes(effect.id)) return
     const result = await verdict(effect.id, { effect: effect.id }, 0.005)
     support.effects[effect.id] = result.support
     console.log(`${effect.id.padEnd(22)} ${result.support.padEnd(8)} ${result.detail}`)
-  }
+  })
 }
 if (!flag('--effects')) {
-  for (const preset of MAKER_PARTICLE_PRESETS) {
-    if (only && !only.includes(preset.id)) continue
+  await sweep(MAKER_PARTICLE_PRESETS, async (preset) => {
+    if (only && !only.includes(preset.id)) return
     const result = await verdict(preset.id, { preset: preset.id }, 0.0005)
     support.particles[preset.id] = result.support
     console.log(`${preset.id.padEnd(22)} ${result.support.padEnd(8)} ${result.detail}`)
-  }
+  })
 }
+
+// Finished in any order, but saved in the catalog's
+const inOrder = (results: Record<string, MakerEffectSupport>, known: readonly { id: string }[]) =>
+  Object.fromEntries(known.flatMap(({ id }) => (results[id] ? [[id, results[id]]] : [])))
+support.effects = inOrder(support.effects, MAKER_EFFECTS)
+support.particles = inOrder(support.particles, MAKER_PARTICLE_PRESETS)
 
 rmSync(scratch, { recursive: true, force: true })
 writeFileSync(OUT, `${JSON.stringify(support, null, 2)}\n`)

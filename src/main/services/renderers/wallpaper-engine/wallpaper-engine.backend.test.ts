@@ -7,7 +7,7 @@ import { createTestEnv, type TestEnv } from '#test/helpers/test-env'
 import { SettingsService } from '../../settings'
 import { RendererService } from '../renderer'
 
-// The Wallpaper Engine renderer with the real linux-wallpaperengine, on a virtual
+// The Wallpaper Engine renderer with the real Lovely, on a virtual
 // display with software OpenGL. The release workflow runs these through
 // `bun run test:backend` (.github/workflows/backend-test.yml); without
 // LWE_REAL_BACKEND, the path of the real program, they are skipped.
@@ -21,7 +21,7 @@ const BROKEN = '700000002'
 
 const settle = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
-describe.skipIf(REAL === undefined)('the real linux-wallpaperengine', () => {
+describe.skipIf(REAL === undefined)('the real Lovely', () => {
   let env: TestEnv
   let app: TestApp
   let folder: (id: string) => string
@@ -45,7 +45,7 @@ describe.skipIf(REAL === undefined)('the real linux-wallpaperengine', () => {
   })
 
   const start = async (screens: string[], windowed?: { width: number; height: number }) => {
-    const wallpaperEngineRenderer = app.service(RendererService).renderers['linux-wallpaperengine']
+    const wallpaperEngineRenderer = app.service(RendererService).renderers['lovely']
     await app.run(
       app.service(SettingsService).saveSettings({
         silent: true,

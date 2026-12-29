@@ -24,7 +24,7 @@ export class SettingsService extends Context.Service<
     /** Saves one setting. */
     setSetting<K extends keyof AppSettings>(key: K, value: AppSettings[K]): void
 
-    /** The `linux-wallpaperengine` flags `settings` asks for. */
+    /** The `lovely` flags `settings` asks for. */
     settingsToArgs(settings: AppSettings): string[]
   }
 >()('wallpaperx/SettingsService') {

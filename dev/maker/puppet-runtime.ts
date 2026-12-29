@@ -93,7 +93,7 @@ for (const name of cases) {
     )
     const sceneFile = build.files.find((entry) => entry.path === 'scene.json')
     assert(sceneFile)
-    const scene: { objects: Array<Record<string, unknown>> } = JSON.parse(sceneFile.data)
+    const scene: { objects: Array<Record<string, unknown>> } = JSON.parse(String(sceneFile.data))
     const animationLayers = [
       {
         id: 42,
@@ -156,12 +156,11 @@ if (process.argv.includes('--blending')) {
     )
   }
 }
-const library =
-  process.env.WE_RE_RENDERER_LIBRARY ?? '/opt/linux-wallpaperengine/liblinux-wallpaperengine-lib.so'
+const library = process.env.WE_RE_RENDERER_LIBRARY ?? '/opt/lovely/liblovely.so'
 const libraryBytes = await fs.readFile(library).catch(() => null)
 const result = {
   rendererLabel: process.env.WE_RE_RENDERER_LABEL ?? 'installed',
-  rendererExecutable: await resolveHostCommand('linux-wallpaperengine'),
+  rendererExecutable: await resolveHostCommand('lovely'),
   rendererLibrary: library,
   rendererLibrarySha256: libraryBytes
     ? createHash('sha256').update(libraryBytes).digest('hex')

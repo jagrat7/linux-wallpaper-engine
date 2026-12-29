@@ -52,7 +52,7 @@ Providers are kept in a static list, the `providers` that `ProviderService` in `
 
 A provider has no `subscribe`. When its library changes on disk, it drops its remembered scan and announces `wallpaper.getWallpapers` on the invalidation service itself, as the supervisor announces `wallpaper.stopped`.
 
-Each `Wallpaper` names its `provider` and its `kind`. Its `id` is the provider's own id; for Steam, the Workshop folder name. `wallpaperKey(provider, id)` in `src/shared/utils/wallpaper-key.ts` builds the key saved data moves to (ADR 0005), such as `steam:3785631484`, and `parseWallpaperKey` reads one back. A provider never sees the key: whoever holds one parses it and asks that provider with the id.
+Each `Wallpaper` names its `provider` and its `kind`. Its `id` is the provider's own id; for Steam, the Workshop folder name. `wallpaperKey(provider, id)` in `packages/wallpaper-key` builds the key saved data moves to (ADR 0005), such as `steam:3785631484`, and `parseWallpaperKey` reads one back. A provider never sees the key: whoever holds one parses it and asks that provider with the id.
 
 Rules found while building the Steam provider (JAG-199):
 
@@ -67,7 +67,7 @@ Rules found while building the Steam provider (JAG-199):
 - What a provider is lives in `PROVIDER_DESCRIPTORS` (`packages/contracts/src/provider.ts`), one entry per `ProviderId`, built or not: `id`, `label`, `description`, `hasRemote`, and the `kinds` it gives. A built provider's `descriptor` is its entry, so Settings, the Browse dropdown and the details panel share one label.
 - The backend each kind is drawn with is `KIND_BACKENDS` in the same file; `null` until the kind's renderer is chosen. A provider needs the backends of its kinds.
 - `wallpaper.getWallpapers` answers `{ wallpapers, providers }`. `providerService.readCatalog()` joins the library with a `ProviderSnapshot` per id: the status and on-disk count of the built ones, and where each backend stands (`backendService.query`, ADR 0009). A reconcile that changes any provider's status announces `wallpaper.getWallpapers`, as a library change does.
-- A built provider counts as installed when its backends are there and start; `providerState` in `packages/contracts/src/utils/provider-state.ts` is the one place that decides it.
+- A built provider counts as installed when its backends are there and start; `providerState` in `packages/provider-setup/src/provider-state.ts` is the one place that decides it.
 - Providers have no page of their own. They are listed in Settings, and the Browse page picks one from a dropdown fed by `remote.list`, and the pick is in the URL (`?remote=<id>`). A provider's row in Settings has one button, picked by `providerSetup`: Configure (a dialog with its backends and status), or Install, Reinstall or Cancel while a backend needs work (ADR 0009). Configure is open while Settings' `?configure=<id>` names the provider, so other pages can link to it. The list Local folders reads is edited there through `provider.mutate`, never `settings.update` (ADR 0011). The folder picker is `window.chooseFolder`, the system dialog in main.
 
 ## Why

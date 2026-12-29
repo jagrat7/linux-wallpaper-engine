@@ -8,7 +8,7 @@ import {
 import { providerBackends, providerSnapshots, rendererBackends } from './provider.utils'
 
 describe('providerSnapshots', () => {
-  const backends = new Map([['linux-wallpaperengine', { installed: true }]])
+  const backends = new Map([['lovely', { installed: true }]])
 
   it('lists every provider in order, and only the built ones have a status and count', () => {
     const snapshots = providerSnapshots({
@@ -44,15 +44,13 @@ describe('providerSnapshots', () => {
     const route: InstallRoute = {
       method: 'nix',
       tool: 'nix',
-      package: 'linux-wallpaperengine',
+      package: 'lovely',
       elevated: false,
     }
     const [steam] = providerSnapshots({
       built: [],
       wallpapers: [],
-      backends: new Map([
-        ['linux-wallpaperengine', { installed: true, broken: 'it crashed (SIGSEGV)', route }],
-      ]),
+      backends: new Map([['lovely', { installed: true, broken: 'it crashed (SIGSEGV)', route }]]),
     })
     expect(steam.backends[0]).toMatchObject({
       installed: true,

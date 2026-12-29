@@ -16,20 +16,20 @@ test('stopping one screen leaves every other process alone', async ({
   // screen with `pkill -f`, so a loose pattern would reach them
   const { env } = machine
   const decoys = [
-    env.spawn(
-      `linux-wallpaperengine --screen-root ${machine.screenA}0 --bg ${machine.folderOf(aurora)}`,
-    ),
-    env.spawn(`linux-wallpaperengine --window 0x0x640x480 --bg ${machine.folderOf(aurora)}`),
+    env.spawn(`lovely --screen-root ${machine.screenA}0 --bg ${machine.folderOf(aurora)}`),
+    env.spawn(`lovely --window 0x0x640x480 --bg ${machine.folderOf(aurora)}`),
     env.spawn(`notes-app --screen-root ${machine.screenA} --bg ${machine.folderOf(aurora)}`),
   ]
 
   const footer = screen.getByRole('contentinfo')
   await expect(footer.getByRole('button', aurora.title)).toBeVisible()
-  await footer.getByRole('button', 'Stop wallpaper').tap()
+  await footer.getByRole('group', machine.screenA).getByRole('button', 'Stop wallpaper').tap()
 
   await expect.poll(() => isAlive(onA.pid)).toBe(false)
-  await expect(footer.getByRole('button', neon.title)).toBeVisible()
-  await expect(footer).toContainText(machine.screenB)
+  await expect(footer.getByRole('group', machine.screenA)).toContainText('No active wallpaper')
+  await expect(
+    footer.getByRole('group', machine.screenB).getByRole('button', neon.title),
+  ).toBeVisible()
   expect(isAlive(onB.pid)).toBe(true)
   expect(machine.backends().map(({ pid }) => pid)).toContain(onB.pid)
   for (const pid of decoys) expect(isAlive(pid)).toBe(true)

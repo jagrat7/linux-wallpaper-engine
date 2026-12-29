@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs'
-import { Effect, Queue, Stream } from 'effect'
+import { Effect, FiberSet, Queue, Stream } from 'effect'
 import { hostExecAsync } from '../../utils/host'
 import { watchPaths } from '../../utils/watch'
 import type { SystemThemePlatform } from './system-theme.interface'
@@ -115,7 +115,8 @@ const warnWatchFailed = (error: unknown) =>
 export const themeFileChanges = (filePaths: readonly string[]): Stream.Stream<void> =>
   Stream.callback<void>((queue) =>
     Effect.gen(function* () {
-      const runWarning = Effect.runForkWith(yield* Effect.context())
+      // A watch's failure comes from Node's callback; its warning runs in the stream's scope
+      const runWarning = yield* FiberSet.makeRuntime()
       yield* Effect.acquireRelease(
         Effect.sync(() =>
           watchPaths(

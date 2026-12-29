@@ -1,4 +1,4 @@
-import { WINDOW_SCREEN, type ScreenItem, type WallpaperKind } from '@wallpaperx/contracts/wallpaper'
+import { WINDOW_SCREEN, type ScreenItem } from '@wallpaperx/contracts/wallpaper'
 import {
   Cause,
   Clock,
@@ -62,7 +62,7 @@ export class SupervisorService extends Context.Service<
   {
     /**
      * Commands run one at a time, in order. Fails with `SupervisorQuitting`
-     * once the app is quitting, as does a command `shutdown` cut short; a
+     * once the app is quitting, as does a command the quit cut short; a
      * `restart` whose `instead` fails, fails with its error.
      * A start refused because the app is quitting never forgets a screen.
      * When a backend dies by itself, its screens are forgotten and `wallpaper.stopped` is announced.
@@ -76,12 +76,6 @@ export class SupervisorService extends Context.Service<
      * last run are read before the first command, so it is empty until then.
      */
     screens(): ReadonlyMap<string, ScreenState>
-
-    /**
-     * Synchronous. Refuses new work, tells every renderer to stop, interrupts
-     * the command running and those waiting, and keeps the saved screens for next launch.
-     */
-    shutdown(): void
   }
 >()('wallpaperx/SupervisorService') {
   static readonly layer = Layer.effect(
@@ -103,8 +97,19 @@ export class SupervisorService extends Context.Service<
       // One permit, so commands run one at a time, in the order they came
       const commandLock = yield* Semaphore.make(1)
       // Each command runs in a fiber of its own here: a caller that stops waiting
-      // does not cut it short, and `shutdown` interrupts them all
+      // does not cut it short, and quitting interrupts them all
       const commands = yield* FiberSet.make()
+      // Quitting, as the layer is released: refuses new work, tells every renderer
+      // to stop before the commands are cut short, so none of them starts a backend
+      // that outlives the app, interrupts the command running and those waiting,
+      // and keeps the saved screens for next launch
+      yield* Effect.addFinalizer(() =>
+        Effect.sync(() => {
+          closed = true
+          for (const each of Object.values(renderer.renderers)) each.shutdown()
+          for (const fiber of commands) fiber.interruptUnsafe()
+        }),
+      )
       // Saves waiting to be written, each with the screens as they were when it was asked for
       const saves = yield* Queue.unbounded<{
         screens: ReadonlyMap<string, SavedScreen>
@@ -118,7 +123,7 @@ export class SupervisorService extends Context.Service<
         ) => Effect.Effect<SupervisorResults[K], Error>
       } = {
         show: ({ placements }) => show(() => Effect.succeed(placements)),
-        restart: ({ kinds, instead }) => restart(kinds, instead),
+        restart: (command) => restart(command),
         stop: ({ screens }) => stop(screens),
         pause: ({ screens }) => setPaused(screens, true),
         resume: ({ screens }) => setPaused(screens, false),
@@ -139,7 +144,7 @@ export class SupervisorService extends Context.Service<
           if (closed) return yield* new SupervisorQuitting()
           const fiber = yield* FiberSet.run(commands, run)
           const exit = yield* Fiber.await(fiber)
-          // Cut short by `shutdown`
+          // Cut short by the quit
           if (Exit.hasInterrupts(exit)) return yield* new SupervisorQuitting()
           return yield* exit
         })
@@ -152,12 +157,6 @@ export class SupervisorService extends Context.Service<
             { item, paused, live: session !== undefined },
           ]),
         )
-      }
-
-      function shutdown(): void {
-        closed = true
-        for (const each of Object.values(renderer.renderers)) each.shutdown()
-        for (const fiber of commands) fiber.interruptUnsafe()
       }
 
       // ── Commands ───────────────────────────────────────────────────────────
@@ -176,30 +175,42 @@ export class SupervisorService extends Context.Service<
         const list = distinctPlacements(onScreens(asked, { windowMode, connected }))
         const placed = new Set(list.flatMap((placement) => placement.screens))
         const cleared = replace ? [...entries.keys()].filter((screen) => !placed.has(screen)) : []
+        const before = sessionsOn([...placed, ...cleared])
 
         // A placed screen with no session is cleared by its new item too, for a backend a crash left there
         const fallback = new Map(
           list.flatMap((placement) => placement.screens.map((screen) => [screen, placement.item])),
         )
-        const rest = yield* release([...placed, ...cleared], fallback)
+        yield* clearIdle([...placed, ...cleared], fallback)
 
         const result: ShowResult = { shown: [], failed: [], pauseFailed: [] }
-        for (const start of rest) yield* startOn(start, result)
-        for (const placement of list) {
-          if (yield* startOn(placement, result)) result.shown.push(...placement.screens)
+        // Screens that only lose their neighbours start again first: on X11 the backend started last
+        // owns the desktop's background. `retire` handles those that cannot
+        for (const session of before) {
+          const rest = screensOf(session).filter(
+            (screen) => !placed.has(screen) && !cleared.includes(screen),
+          )
+          const item = rest[0] && entries.get(rest[0])?.item
+          if (item) yield* startOn({ screens: rest, item }, { ...result, failed: [] })
         }
-        // What a placement moved away from stays saved while the backend is missing or unusable, as the placement could not start
+        const started = yield* Effect.forEach(list, (placement) => startOn(placement, result), {
+          concurrency: 'unbounded',
+        })
+        result.shown.push(...list.flatMap(({ screens }, index) => (started[index] ? screens : [])))
+        // What a placement moved away from stays while the backend is missing or unusable, as the placement could not start
         const missing = result.failed.some((failed) => keepsScreens(failed.reason))
         if (!missing && !closed) for (const screen of cleared) entries.delete(screen)
+        yield* retire(before, result)
         yield* save
         invalidation.emit('wallpaper.applied')
         return result
       })
 
-      const restart = Effect.fnUntraced(function* (
-        kinds?: readonly WallpaperKind[],
-        instead?: PlacementsFrom,
-      ) {
+      const restart = Effect.fnUntraced(function* ({
+        kinds,
+        wallpaperId,
+        instead,
+      }: Extract<SupervisorCommand, { kind: 'restart' }>) {
         const windowMode = yield* readWindowMode
         const placements: PlacementsFrom = (current) =>
           Effect.map(
@@ -207,10 +218,12 @@ export class SupervisorService extends Context.Service<
             // The later placement wins, so `instead` replaces what its screens showed
             (placed) =>
               [...restartPlacements(current, windowMode), ...placed].filter(
-                (placement) => !kinds || kinds.includes(placement.item.kind),
+                ({ item }) =>
+                  (!kinds || kinds.includes(item.kind)) &&
+                  (!wallpaperId || item.wallpaperId === wallpaperId),
               ),
           )
-        return yield* show(placements, !kinds)
+        return yield* show(placements, !kinds && !wallpaperId)
       })
 
       const stop = Effect.fnUntraced(function* (
@@ -219,11 +232,11 @@ export class SupervisorService extends Context.Service<
         // In window mode one windowed backend stands in for the screens
         const named = screens && (yield* readWindowMode) ? [...screens, WINDOW_SCREEN] : screens
         const stopped = known(named)
-        const rest = yield* release(stopped)
+        const before = sessionsOn(stopped)
+        yield* clearIdle(stopped)
         for (const screen of stopped) entries.delete(screen)
         // Restart failures only forget those screens, which the stop announces anyway
-        const ignored: ShowResult = { shown: [], failed: [], pauseFailed: [] }
-        for (const start of rest) yield* startOn(start, ignored)
+        yield* retire(before, { shown: [], failed: [], pauseFailed: [] })
         yield* save
         invalidation.emit('wallpaper.stopped')
         return { stopped }
@@ -272,32 +285,22 @@ export class SupervisorService extends Context.Service<
 
       // ── Sessions ───────────────────────────────────────────────────────────
 
+      /** The sessions drawing on `screens`, each once. */
+      function sessionsOn(screens: readonly string[]): Set<RenderSession> {
+        return new Set(screens.flatMap((screen) => entries.get(screen)?.session ?? []))
+      }
+
       /**
-       * Free `screens`: stop the sessions that draw on them and clear, through
-       * their renderer, the ones no session draws, by the item each saved and the
-       * one `fallback` places there. Returns the starts that bring
-       * back the rest of each stopped session, one per session, with its own item.
-       * The screens keep their entries, no longer live.
+       * Kill what an earlier run left on those of `screens` that no session draws,
+       * through their renderer, by the item each saved and the one `fallback`
+       * places there. Before anything starts there: a backend is found by its screen.
        */
-      const release = Effect.fnUntraced(function* (
-        screens: string[],
+      const clearIdle = Effect.fnUntraced(function* (
+        screens: readonly string[],
         fallback: ReadonlyMap<string, ScreenItem> = new Map(),
       ) {
-        const targets = new Set(screens)
-        // Read before any session stops: only these may be cleared by command line
-        const idle = screens.filter((screen) => !entries.get(screen)?.session)
-
-        const sessions = new Set(screens.flatMap((screen) => entries.get(screen)?.session ?? []))
-        const rest: Start[] = []
-        for (const session of sessions) {
-          const left = screensOf(session).filter((screen) => !targets.has(screen))
-          yield* session.stop
-          for (const screen of screensOf(session)) delete entries.get(screen)?.session
-          const first = left[0] && entries.get(left[0])
-          if (first) rest.push({ screens: left, item: first.item })
-        }
-
-        for (const screen of idle) {
+        for (const screen of screens) {
+          if (entries.get(screen)?.session) continue
           // What the screen saved, and what is being placed: a crash after a start but
           // before its save leaves the second running, which the window finds only by it
           for (const item of distinctItems([entries.get(screen)?.item, fallback.get(screen)])) {
@@ -307,19 +310,49 @@ export class SupervisorService extends Context.Service<
             }
           }
         }
-        return rest
+      })
+
+      /**
+       * Stop those of `sessions` that lost a screen to a newer session or to a
+       * stop. A session draws all its screens or none, so the ones it has left
+       * start again first, together, with its own item. When that fails they are
+       * forgotten, or kept and not live while the backend is missing or unusable.
+       */
+      const retire = Effect.fnUntraced(function* (
+        sessions: ReadonlySet<RenderSession>,
+        result: ShowResult,
+      ) {
+        for (const session of sessions) {
+          const left = screensOf(session)
+          if (left.length === session.screens.length || closed) continue
+          const item = left[0] && entries.get(left[0])?.item
+          if (item && !(yield* startOn({ screens: left, item }, result))) {
+            const keep = result.failed.some(
+              ({ screens, reason }) => screens === left && keepsScreens(reason),
+            )
+            for (const screen of screensOf(session)) {
+              if (keep) delete entries.get(screen)?.session
+              else entries.delete(screen)
+            }
+          }
+          yield* session.stop
+        }
       })
 
       /**
        * Start `item` on `screens` and record the sessions, pausing any whose
-       * screens are marked paused. Records a failure in `result`, forgetting the
-       * screens unless the backend is missing or the app is quitting. Returns
-       * whether it started.
+       * screens are marked paused. The sessions those screens had keep running, for
+       * `retire` to stop. Records a failure in `result`: a screen that still
+       * plays something keeps it, and any other is forgotten unless the backend is
+       * missing or the app is quitting. Returns whether it started.
        */
       const startOn = Effect.fnUntraced(function* (
         { screens, item, paused }: Start,
         result: ShowResult,
       ) {
+        const forget = () => {
+          for (const screen of screens) if (!entries.get(screen)?.session) entries.delete(screen)
+        }
         const choice = yield* chooseRenderer(renderer, item.kind)
         if (choice.fallback) yield* Effect.logWarning(`[supervisor] ${choice.fallback}`)
         const picked = pickRenderer(renderer.renderers, item, choice.id)
@@ -329,7 +362,7 @@ export class SupervisorService extends Context.Service<
             reason: 'failed',
             message: 'No renderer can show this item',
           })
-          for (const screen of screens) entries.delete(screen)
+          forget()
           return false
         }
 
@@ -341,9 +374,7 @@ export class SupervisorService extends Context.Service<
         if (Result.isFailure(started)) {
           result.failed.push(startFailure(screens, started.failure))
           // A missing or unusable backend, or a quit, keeps what the screens showed, so the next start brings it back
-          if (!keepsScreens(started.failure.reason) && !closed) {
-            for (const screen of screens) entries.delete(screen)
-          }
+          if (!keepsScreens(started.failure.reason) && !closed) forget()
           return false
         }
 
@@ -464,7 +495,6 @@ export class SupervisorService extends Context.Service<
       return SupervisorService.of({
         dispatch,
         screens: snapshot,
-        shutdown,
       })
     }),
   )

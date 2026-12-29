@@ -5,7 +5,7 @@ import { dataOf, rpcMutation, rpcQuery } from '@/lib/rpc'
 import { ProviderEntryList } from './provider-entry-list'
 import { useProviderListMutation } from '@/hooks/use-provider-list-mutation'
 
-const chooseFolderAtom = rpcMutation('window.chooseFolder')
+const chooseFolderAtom = rpcMutation('window.choosePath')
 
 /** The folders the local provider reads in place; adding one opens the system folder picker. */
 export function LocalFolderList({ problem }: { problem?: string }) {
@@ -15,7 +15,7 @@ export function LocalFolderList({ problem }: { problem?: string }) {
   const folders = settings?.localFolders ?? []
 
   const add = async () => {
-    const { path } = await chooseFolder()
+    const { path } = await chooseFolder({})
     if (path) mutate({ provider: 'local', action: { kind: 'add-folder', path } })
   }
 

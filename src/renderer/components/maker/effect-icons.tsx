@@ -993,6 +993,47 @@ const ICONS = {
       <g {...fx('move', 1.6, { vars: { '--x0': '-8px', '--dx': '8px' } })}>{cursor(24, 26)}</g>
     </>
   ),
+  depthshimmer: (id) =>
+    framed(
+      id,
+      <>
+        <defs>
+          <clipPath id={id('hills')}>
+            <path d={MOUNTAIN} />
+          </clipPath>
+        </defs>
+        {picture()}
+        <g clipPath={url(id, 'hills')}>
+          <rect
+            x={0}
+            y={18}
+            width={48}
+            height={5}
+            fill="var(--fx-light)"
+            fillOpacity={0.85}
+            {...fx('move', 1.8, { direction: 'normal', vars: { '--y0': '22px', '--dy': '-30px' } })}
+          />
+        </g>
+      </>,
+    ),
+  wateroverlay: (id) =>
+    framed(
+      id,
+      <>
+        <g {...fx('move', 1.8, { vars: { '--x0': '-1.5px', '--dx': '1.5px', '--dy': '1px' } })}>
+          {picture()}
+        </g>
+        <rect {...SKY} height={48} fill="var(--fx-water)" fillOpacity={0.4} />
+        <path
+          d="M-4 14 Q4 10 12 14 T28 14 T44 14 T60 14 M-4 28 Q4 24 12 28 T28 28 T44 28 T60 28"
+          fill="none"
+          stroke="var(--fx-light)"
+          strokeOpacity={0.7}
+          strokeWidth={1.2}
+          {...fx('move', 2.4, { vars: { '--x0': '-3px', '--dx': '3px' } })}
+        />
+      </>,
+    ),
   depthparallax: (id) => {
     return (
       <>

@@ -73,7 +73,11 @@ The format is a bit mask. Attributes are stored in the order of this table, whic
 | 0x1000 / 0x2000 / 0x4000 | 8 / 12 / 16 | texture coordinate 3 |
 | 0x20000 / 0x40000 / 0x80000 | 8 / 12 / 16 | unknown |
 | 0x100000 / 0x200000 / 0x400000 | 8 / 12 / 16 | unknown |
-| 0x8000 | 16 | unknown |
+| 0x8000 | 16 | colour, 4 floats (`a_Color`) |
+| 0x4000000 | 8 | puppet shadow data (`a_PuppetShadowData`) |
+| 0x8000000 | 4 | colour, 4 bytes (`a_Color4u`), last in the vertex |
+
+The names, sizes and bits are a table in `wallpaper64.exe` 2.9.74 at `0x1405d4e90` to `0x1405d4fe0`.
 
 Formats in the corpus:
 
@@ -140,7 +144,7 @@ Controller fields and the optional extra matrix array come from code; the normal
 
 The older version-2/3 tail remains only structurally sized by the reader. Its field meanings have not been brought up to the version-4 evidence standard. A nonempty IK block remains undecoded even when the preceding controller records can be read.
 
-### `MDLA` animations (versions 1, 3, 5, 6)
+### `MDLA` animations (versions 1, 3, 5, 6, 7)
 
 ```
 u32      animation_count
@@ -196,6 +200,8 @@ The low-level writer accepts raw sample bytes (flags default to zero) or `{flags
 The two previously partial sections are now fully walked: `rw_puppet.mdl` has two controller tracks per clip, while the last clip in `后兔3_puppet.mdl` has a mesh morph-weight track. All 40 modern animation sections, containing 78 clips, rebuild exactly even though these two whole models still contain unsupported IK or morph geometry. Texture/blend scalar track framing comes from native code; nonempty examples have not been generated. Event timing and payload serialization are verified by compilation, not by Windows playback. The six metadata words and conditional reference record have known positions but unresolved semantics.
 
 `rebuild_animation_section` verifies these bodies independently of whole-model support. The whole-model writer verifies that active morph weights refer to supplied shapes and use the same scale as their `MDMP` geometry.
+
+**Version 7** (Wallpaper Engine 2.9) is version 6 with two changes: a clip whose flags have 4 set loops without its last frame's record, as that is the first one again, and a `u32` follows each clip's events. About 11 bytes at the section's end are not understood and are skipped.
 
 ### `MDAT` attachments (version 1)
 

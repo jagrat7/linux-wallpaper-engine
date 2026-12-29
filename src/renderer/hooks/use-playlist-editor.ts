@@ -13,13 +13,13 @@ import {
   type PlaylistTimeUnit,
 } from '@wallpaperx/contracts/playlist'
 import type { WallpaperKey } from '@wallpaperx/contracts/provider'
-import { wallpaperKey } from '@wallpaperx/contracts/utils/wallpaper-key'
+import { wallpaperKey } from '@wallpaperx/wallpaper-key'
 import {
   EngineOverrides,
   type Wallpaper,
   type WallpaperOverrides,
 } from '@wallpaperx/contracts/wallpaper'
-import { delayToMinutes, editedPlaylistSettings, minutesToDelay } from '@/lib/utils'
+import { appendMissing, delayToMinutes, editedPlaylistSettings, minutesToDelay } from '@/lib/utils'
 import { useAtomSet } from '@effect/atom-react'
 import { invalidateAtom, rpcMutation } from '@/lib/rpc'
 
@@ -47,10 +47,12 @@ const fullSchema = Schema.toStandardSchemaV1(
   }),
 )
 
-/** The item a wallpaper's id names, or the rule for the desktop's current theme. */
+/** What an item is: a wallpaper by its id, or the desktop theme's wallpapers. */
 export type PlaylistItemRef = WallpaperKey | 'theme'
 export const itemRef = (item: PlaylistItem): PlaylistItemRef =>
   item.kind === 'wallpaper' ? item.id : item.kind
+const itemOf = (ref: PlaylistItemRef): PlaylistItem =>
+  ref === 'theme' ? { kind: 'theme' } : { kind: 'wallpaper', id: ref }
 
 /** Build form defaults from a playlist, or fall back to factory defaults. */
 function buildDefaults(playlist?: Playlist | null) {
@@ -121,20 +123,20 @@ export function usePlaylistEditor(editPlaylist?: Playlist | null) {
   // O(1) lookup for selection checks
   const selectedSet = useMemo(() => new Set<string>(items.map(itemRef)), [items])
 
+  const setItems = useCallback((next: PlaylistItem[]) => form.setFieldValue('items', next), [form])
+
   const addWallpapers = useCallback(
-    (ids: WallpaperKey[]) => {
+    (ids: WallpaperKey[]) =>
       form.setFieldValue('items', (prev) => {
-        const present = new Set<string>(prev.map(itemRef))
-        const added = [...new Set(ids)].filter((id) => !present.has(id))
-        return [...prev, ...added.map((id): PlaylistItem => ({ kind: 'wallpaper', id }))]
-      })
-    },
+        const refs = appendMissing<PlaylistItemRef>(prev.map(itemRef), ids)
+        return refs.map((ref, index) => prev[index] ?? itemOf(ref))
+      }),
     [form],
   )
 
-  const removeItems = useCallback(
-    (refs: PlaylistItemRef[]) => {
-      const gone = new Set<string>(refs)
+  const removeWallpapers = useCallback(
+    (ids: WallpaperKey[]) => {
+      const gone = new Set<string>(ids)
       form.setFieldValue('items', (prev) => prev.filter((item) => !gone.has(itemRef(item))))
     },
     [form],
@@ -143,10 +145,10 @@ export function usePlaylistEditor(editPlaylist?: Playlist | null) {
   const handleToggleWallpaper = useCallback(
     (wallpaper: Wallpaper) => {
       const id = wallpaperKey(wallpaper.provider, wallpaper.id)
-      if (selectedSet.has(id)) removeItems([id])
+      if (selectedSet.has(id)) removeWallpapers([id])
       else addWallpapers([id])
     },
-    [selectedSet, addWallpapers, removeItems],
+    [selectedSet, addWallpapers, removeWallpapers],
   )
 
   // First, so a switch to a theme shows one of its own wallpapers before the user's
@@ -161,16 +163,6 @@ export function usePlaylistEditor(editPlaylist?: Playlist | null) {
     if (when && !form.getFieldValue('startWhen') && !selectedSet.has('theme')) addTheme()
     form.setFieldValue('startWhen', when)
   }
-
-  /** Which desktop themes the item plays with; every one when `when` is undefined. */
-  const setWhen = (ref: PlaylistItemRef, when: PlaylistWhen | undefined) =>
-    form.setFieldValue('items', (prev) =>
-      prev.map((item): PlaylistItem => {
-        if (itemRef(item) !== ref) return item
-        const { when: _before, ...rest } = item
-        return when ? { ...rest, when } : rest
-      }),
-    )
 
   const handleBack = useCallback(() => {
     void navigate({ to: '/playlists' })
@@ -189,10 +181,10 @@ export function usePlaylistEditor(editPlaylist?: Playlist | null) {
     clearServerError,
     isSaving: form.state.isSubmitting,
     handleToggleWallpaper,
+    setItems,
     addWallpapers,
+    removeWallpapers,
     addTheme,
-    removeItems,
-    setWhen,
     setStartWhen,
     handleBack,
   }

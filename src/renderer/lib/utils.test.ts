@@ -1,6 +1,19 @@
 import { describe, expect, it } from 'vite-plus/test'
-import { DEFAULT_PLAYLIST_SETTINGS } from '@wallpaperx/contracts/playlist'
-import { columnsForWidth, editedPlaylistSettings, replaceEqualDeep } from './utils'
+import {
+  DEFAULT_PLAYLIST_SETTINGS,
+  PLAYLIST_TIME_UNIT_VALUES,
+} from '@wallpaperx/contracts/playlist'
+import fc from 'fast-check'
+import { params } from '#test/helpers/arbitraries'
+import {
+  appendMissing,
+  columnsForWidth,
+  delayToMinutes,
+  editedPlaylistSettings,
+  minutesToDelay,
+  pickEvenly,
+  replaceEqualDeep,
+} from './utils'
 
 describe('columnsForWidth', () => {
   it.each([
@@ -22,6 +35,55 @@ describe('columnsForWidth', () => {
   })
 })
 
+describe('appendMissing', () => {
+  it('keeps every item, repeats too, and adds only what is not there yet', () => {
+    expect(appendMissing(['a', 'b', 'a'], ['c', 'a', 'c'])).toEqual(['a', 'b', 'a', 'c'])
+  })
+})
+
+describe('pickEvenly', () => {
+  it('fills up to the most it may, in order, with no part of the list left out', () => {
+    fc.assert(
+      fc.property(fc.nat(400), fc.integer({ min: 1, max: 30 }), (length, max) => {
+        const items = Array.from({ length }, (_, index) => index)
+        const picked = pickEvenly(items, max)
+        expect(picked).toHaveLength(Math.min(length, max))
+        // The gaps between neighbours, and after the last one, differ by one item at most
+        const gaps = picked.map((item, index) => (picked[index + 1] ?? length) - item)
+        if (length > 0) expect(Math.max(...gaps) - Math.min(...gaps)).toBeLessThanOrEqual(1)
+        if (length > 0) expect(picked[0]).toBe(0)
+      }),
+      params(200),
+    )
+  })
+})
+
+describe('minutesToDelay', () => {
+  it('shows an interval as a whole number that saves as the same interval', () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 1, max: 5000 }),
+        fc.constantFrom(...PLAYLIST_TIME_UNIT_VALUES),
+        (value, unit) => {
+          const saved = delayToMinutes(value, unit)
+          const shown = minutesToDelay(saved)
+          expect(shown.value).toSatisfy(Number.isInteger)
+          expect(delayToMinutes(shown.value, shown.unit)).toBeCloseTo(saved, 9)
+        },
+      ),
+      params(200),
+    )
+  })
+
+  it.each([
+    [90, { value: 90, unit: 'minutes' }],
+    [120, { value: 2, unit: 'hours' }],
+    [100 / 60, { value: 100, unit: 'seconds' }],
+  ])('shows %d minutes in the largest unit that fits', (minutes, shown) => {
+    expect(minutesToDelay(minutes)).toEqual(shown)
+  })
+})
+
 describe('editedPlaylistSettings', () => {
   it('keeps the settings the editor does not show', () => {
     const imported = {
@@ -38,6 +100,29 @@ describe('editedPlaylistSettings', () => {
       order: 'random',
       overrides: {},
     })
+  })
+
+  it('rounds an imported interval only once it is changed', () => {
+    const imported = { ...DEFAULT_PLAYLIST_SETTINGS, delay: 1.125 }
+    const shown = minutesToDelay(imported.delay)
+    const save = (delay: number) =>
+      editedPlaylistSettings(imported, { delay, order: 'random', overrides: {} }).delay
+
+    expect(save(delayToMinutes(shown.value, shown.unit))).toBe(1.125)
+    expect(save(delayToMinutes(70, 'seconds'))).toBe(70 / 60)
+  })
+
+  it.each([0, -5])('saves an imported interval of %d as the one second it shows', (delay) => {
+    const imported = { ...DEFAULT_PLAYLIST_SETTINGS, delay }
+    const shown = minutesToDelay(delay)
+    const changes = { order: 'random' as const, overrides: {} }
+
+    expect(
+      editedPlaylistSettings(imported, {
+        ...changes,
+        delay: delayToMinutes(shown.value, shown.unit),
+      }).delay,
+    ).toBe(1 / 60)
   })
 
   it('starts a new playlist from the defaults', () => {

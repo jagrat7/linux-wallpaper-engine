@@ -15,7 +15,7 @@ export default function CollapsibleDemo() {
           Advanced
         </CollapsibleTrigger>
         <CollapsibleContent className="text-muted-foreground pl-5">
-          Extra flags passed to linux-wallpaperengine on every launch.
+          Extra flags passed to Lovely on every launch.
         </CollapsibleContent>
       </Collapsible>
     </Rows>

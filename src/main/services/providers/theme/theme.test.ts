@@ -204,7 +204,7 @@ describe('on any other desktop', () => {
     await waitFor(themeWallpapers, (found) => 'dusk/noon.png' in found)
     expect(await themeWallpapers()).toEqual({ 'dawn/dawn.png': dawn, 'dusk/noon.png': noon })
     fs.rmSync(dawn)
-    app.service(ProviderService).refreshLibrary()
+    await app.run(app.service(ProviderService).refreshLibrary())
     await waitFor(themeWallpapers, (found) => !('dawn/dawn.png' in found))
   })
 

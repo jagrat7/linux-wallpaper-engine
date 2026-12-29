@@ -9,6 +9,7 @@ export const MakerHandlers = MakerRpcs.toLayer(
       'maker.snapshot': () => maker.snapshot,
       'maker.mutate': (action) => maker.mutate(action),
       'maker.render': ({ id }) => maker.render(id),
+      'maker.renderVideo': (input) => maker.renderVideo(input),
     }
   }),
 )

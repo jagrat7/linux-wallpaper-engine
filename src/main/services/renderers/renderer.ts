@@ -1,4 +1,4 @@
-import { Context, Effect, Layer } from 'effect'
+import { Context, Effect, FiberSet, Layer } from 'effect'
 import type { KindRenderers, RendererId } from '@wallpaperx/contracts/provider'
 import type { IRenderer, ProbeResult } from '@wallpaperx/contracts/renderer'
 import type { DebugInfo } from '@wallpaperx/contracts/wallpaper'
@@ -66,15 +66,23 @@ export class RendererService extends Context.Service<
         settings,
         debugLog: makeDebugLog(settings),
         scope: yield* Effect.scope,
+        fork: yield* FiberSet.makeRuntime(),
       }
       const wallpaperEngine = new WallpaperEngineRenderer(deps)
+      const renderers = {
+        lovely: wallpaperEngine,
+        swaybg: new ImageRenderer(deps),
+        awww: new AwwwRenderer(deps),
+      }
+      // Every backend a renderer started dies with the layer, when the app quits
+      yield* Effect.addFinalizer(() =>
+        Effect.sync(() => {
+          for (const each of Object.values(renderers)) each.shutdown()
+        }),
+      )
 
       return RendererService.of({
-        renderers: {
-          'linux-wallpaperengine': wallpaperEngine,
-          swaybg: new ImageRenderer(deps),
-          awww: new AwwwRenderer(deps),
-        },
+        renderers,
         debugLog: deps.debugLog,
         probe: (wallpaperPath) => wallpaperEngine.probe(wallpaperPath),
         detect: (options) => RendererService.detectWith(deps, options),

@@ -15,7 +15,7 @@ import { useWallpaperSelection } from '@/hooks/use-wallpaper-selection'
 import { useWallpaperActions } from '@/hooks/use-wallpaper-actions'
 import { useMemo, useEffect } from 'react'
 import { unsubscribedWorkshopIdsAtom } from '@/contexts/atoms/workshop-atoms'
-import { wallpaperKey } from '@wallpaperx/contracts/utils/wallpaper-key'
+import { wallpaperKey } from '@wallpaperx/wallpaper-key'
 import { WallpaperActionDialogs } from './wallpaper-action-dialogs'
 import { WallpaperDetails } from './details-card/wallpaper-details'
 
@@ -186,12 +186,7 @@ export function WallpaperGrid() {
 
   return (
     <div className="flex h-full flex-col">
-      <GridHeader
-        onRefresh={handleRefresh}
-        isLoading={isFetching}
-        count={isLoading ? undefined : wallpapers.length}
-        tagCounts={tagCounts}
-      />
+      <GridHeader onRefresh={handleRefresh} isLoading={isFetching} tagCounts={tagCounts} />
 
       <WallpaperGridShell
         detailsKey={selectedKey}

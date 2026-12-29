@@ -1,6 +1,5 @@
 import { randomInt } from 'node:crypto'
 import {
-  matchesTheme,
   type Playlist,
   type PlaylistSettings,
   type PlaylistWhen,
@@ -10,6 +9,7 @@ import type { WallpaperKey } from '@wallpaperx/contracts/provider'
 import type { Placement, ShowResult } from '@wallpaperx/contracts/supervisor'
 import type { SystemTheme } from '@wallpaperx/contracts/theme'
 import { WINDOW_SCREEN, type WallpaperKind } from '@wallpaperx/contracts/wallpaper'
+import { matchesTheme } from '@wallpaperx/playlist'
 import { Clock, Effect } from 'effect'
 import type {
   Outcome,

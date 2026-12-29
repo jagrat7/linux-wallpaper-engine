@@ -2,7 +2,7 @@
 
 The maker targets Linux authoring and playback. The native Wallpaper Engine compiler is a format oracle, not the runtime target. The user authorized adopting existing Linux renderer forks and maintaining our own engine changes when needed.
 
-The selected experimental base is [portghost-dev/linux-wallpaperengine](https://github.com/portghost-dev/linux-wallpaperengine), pinned to `b7e2297601d8a81a12615822e2011410d3bff164`. Our changes are commits on [jagrat7/wallpaperengine](https://github.com/jagrat7/wallpaperengine), a fork of that fork, checked out as the `dev/re/renderer` submodule. Builds go to ignored `dev/re/out/renderer-build/`; the installed renderer and desktop configuration are unchanged. This is a development candidate, not a replacement installed system-wide.
+The selected experimental base is [portghost-dev/linux-wallpaperengine](https://github.com/portghost-dev/linux-wallpaperengine), pinned to `b7e2297601d8a81a12615822e2011410d3bff164`. Our changes are commits on [jagrat7/lovely](https://github.com/jagrat7/lovely), a fork of that fork, now named Lovely, checked out as the `dev/re/renderer` submodule. Builds go to ignored `dev/re/out/renderer-build/`; the installed renderer and desktop configuration are unchanged. This is a development candidate, not a replacement installed system-wide.
 
 ## What has been proved
 
@@ -17,7 +17,7 @@ Three renderer variants captured the same generated 64×64 image fixtures on a v
 
 The named-bone patch replaces fixed padding assumptions with the actual zero-terminated bone-name and simulation strings, and bounds reads to the skeleton section end. The standalone C++ probe runs the fork's real parser and skinning code. Across 67 corpus model files, 64 contain skeletons; skeleton-count matches rise from 44 to 64, and models recognized as animated rise from 42 to 61. The three static model files remain outside this parser. At this initial checkpoint, the complex `rw_puppet.mdl` still yielded one of eight clips because the fork heuristically skipped animation tails. The bounded parser below fixes that truncation.
 
-The change is commit [`452d62a`](https://github.com/jagrat7/wallpaperengine/commit/452d62a86521e2c8584d040847428f8110f63cab). Neon independently reviewed the source, native fixtures and before/after corpus records. It found no regressions in the previously parsed models and confirmed this as a correct minimal fix. It also identified substantial existing gaps; the fork must not be treated as complete merely because the initial frames render.
+The change is commit [`452d62a`](https://github.com/jagrat7/lovely/commit/452d62a86521e2c8584d040847428f8110f63cab). Neon independently reviewed the source, native fixtures and before/after corpus records. It found no regressions in the previously parsed models and confirmed this as a correct minimal fix. It also identified substantial existing gaps; the fork must not be treated as complete merely because the initial frames render.
 
 Normalized parser, capture and resource evidence is recorded in [data/renderer-fork-results.json](data/renderer-fork-results.json), including exact shared-library hashes. Initial 1920×1080 capture runs sampled 96 MiB of per-process GPU memory for the installed renderer and 38 MiB for both fork variants; peak RSS was approximately 218–220 MiB and 176–177 MiB respectively. This is one startup-and-three-frame run on each of three simple scenes, with other desktop applications running. It does not establish steady-state FPS, heavy-effect throughput or representative VRAM savings. The named-bone patch itself is a correctness fix, not a measured optimization.
 
@@ -25,7 +25,7 @@ Normalized parser, capture and resource evidence is recorded in [data/renderer-f
 
 ## Bounded parser checkpoint
 
-The [parser checkpoint commit `acd2755`](https://github.com/jagrat7/wallpaperengine/commit/acd27551a7e51d4fc73cd1fce478a10813641e01) builds on the named-bone fix and replaces byte-marker searches and animation-padding guesses with a sequential mesh/section walk. It reads all meshes to locate the section table, respects absolute section ends, handles the verified version-1/3/5 empty tails and version-6 optional tracks/events, and rejects malformed framing instead of retaining a partial clip list. Known MDLS0002/3 tails and non-IK MDLS0004 tails must fill their section exactly. Nonzero IK metadata remains opaque within its bounded section; this does not validate or implement IK. It also fixes the position4 vertex layout used by morph-bearing meshes; morph deformation itself remains unimplemented.
+The [parser checkpoint commit `acd2755`](https://github.com/jagrat7/lovely/commit/acd27551a7e51d4fc73cd1fce478a10813641e01) builds on the named-bone fix and replaces byte-marker searches and animation-padding guesses with a sequential mesh/section walk. It reads all meshes to locate the section table, respects absolute section ends, handles the verified version-1/3/5 empty tails and version-6 optional tracks/events, and rejects malformed framing instead of retaining a partial clip list. Known MDLS0002/3 tails and non-IK MDLS0004 tails must fill their section exactly. Nonzero IK metadata remains opaque within its bounded section; this does not validate or implement IK. It also fixes the position4 vertex layout used by morph-bearing meshes; morph deformation itself remains unimplemented.
 
 All 64 skeleton models in the 67-file corpus still parse. Their bone counts and every clip ID/count match the independent format decoder, including all eight `rw_puppet.mdl` clips. The same three static, non-skinned models remain unsupported. A real native-compiled two-clip fixture puts alpha, draw-priority and event data before the second clip, embeds section marker text in names, and preserves ID `4294967397`. This proves 64-bit model parsing; scene animation settings still use a signed 32-bit value in the fork, so selection of that large ID through `scene.json` is not established.
 
@@ -53,7 +53,7 @@ A native compiler probe with source rotation keys of +170° and −170° (suppli
 
 ## Current Linux blending contract
 
-The [runtime commit `cb18777`](https://github.com/jagrat7/wallpaperengine/commit/cb18777e6325a5989f45115173eb08d38e926e3d) adds the revised evaluator on top of the bounded parser checkpoint. `ActiveLayer` now carries the scene's `additive` flag. Bind transforms are decomposed once at parse time with the pinned GLM implementation; interpolation stays in the existing Euler representation. This uses quaternion decomposition internally, not quaternion interpolation of animation samples.
+The [runtime commit `cb18777`](https://github.com/jagrat7/lovely/commit/cb18777e6325a5989f45115173eb08d38e926e3d) adds the revised evaluator on top of the bounded parser checkpoint. `ActiveLayer` now carries the scene's `additive` flag. Bind transforms are decomposed once at parse time with the pinned GLM implementation; interpolation stays in the existing Euler representation. This uses quaternion decomposition internally, not quaternion interpolation of animation samples.
 
 Per bone, the first enabled, positive-weight layer supplies the reference pose from its own record zero. The largest additive-layer weight blends that reference against the skinning bind. Layers then run in scene order: additive layers add their own `weight * (sample - record0)`, while override layers blend toward the absolute sampled pose. Weights are clamped to 0–1; disabled tracks and non-finite phases are skipped. Untouched bones use the original bind matrix exactly. A single layer reduces to `mix(bind, sample, weight)`, preserving an authored first-frame pose while making partial blending gradual.
 
@@ -73,7 +73,7 @@ The baseline probe is compiled from the parser checkpoint commit, using that ver
 
 ## Off-screen previews
 
-The maker needs preview frames without a window. Before this, previews opened a real renderer window, and Hyprland was told to move it to a hidden special workspace. That rule is Hyprland-only, still maps a window, and depends on the compositor presenting frames. The [headless commit `6c5cbfe`](https://github.com/jagrat7/wallpaperengine/commit/6c5cbfef378a8d301b780be75dedde762eec27a9) builds on the runtime commit and adds two flags:
+The maker needs preview frames without a window. Before this, previews opened a real renderer window, and Hyprland was told to move it to a hidden special workspace. That rule is Hyprland-only, still maps a window, and depends on the compositor presenting frames. The [headless commit `6c5cbfe`](https://github.com/jagrat7/lovely/commit/6c5cbfef378a8d301b780be75dedde762eec27a9) builds on the runtime commit and adds two flags:
 
 - `--headless` renders into an EGL pbuffer of the `--window` size (1920×1080 by default) and never connects to a display server. Combined with `--screenshot`, it draws the scene for `--screenshot-delay` frames, writes the PNG, and exits on its own.
 - `--frame-stream <file>` (needs `--headless`) keeps rendering at `--fps` and writes each frame to `<file>`. Each frame is a 16-byte header (`LWEF`, then width, height and frame number as little-endian uint32), followed by RGBA pixels, top row first. Writes are non-blocking: while the reader is behind, the engine stops drawing until it catches up. When the reader goes away, the engine exits. `/dev/fd/N` duplicates an inherited descriptor rather than reopening it, so pipes and socketpairs both work.
@@ -103,7 +103,7 @@ An effect's `fbos` entries can set `width`, `height` and `uvs`, but the renderer
 
 Among the installed effects, only Glitter uses these fields: `_rt_GlitterTiles` is `256×256` with `"uvs": "repeat"`. Its combine pass samples the tiles at `uv.x × aspect × granularity`, which passes 1 on any wide image. With clamping, every column past that point repeated the last one, so the right part of the image showed horizontal streaks instead of sparkles.
 
-The [effect FBO commit `523db5f`](https://github.com/jagrat7/wallpaperengine/commit/523db5f04e7107d019baf40c27b46a1853a4c10e) builds on the headless commit:
+The [effect FBO commit `523db5f`](https://github.com/jagrat7/lovely/commit/523db5f04e7107d019baf40c27b46a1853a4c10e) builds on the headless commit:
 
 - `width` and `height` together give a fixed size that replaces the image size.
 - `"uvs": "repeat"` drops the clamp flags so the target wraps.
@@ -118,12 +118,12 @@ The app's create page is to expose every `general` option in scene.json, so each
 
 | Option | Wallpaper Engine | Our renderer |
 |---|---|---|
-| `camerashake`, `camerashakespeed`, `camerashakeamplitude`, `camerashakeroughness` | FUN_140195650, called each frame from the camera update FUN_140185270 when flag bit `0x80` is set. It adds one offset to both eye and centre, so the camera pans without turning. With `t = speed² × time`: `v = (cos t, sin 1.333t, sin t)`. If `r = roughness³` is above 0.001 and isn't 1, `v` keeps its direction and its length becomes `‖v‖^r`. A perspective scene moves by `v × amplitude × 0.1` world units. An orthographic scene drops z and moves by `v × amplitude × 0.01 × canvas height`. Defaults: speed 3, amplitude 0.5, roughness 1. | Drawn since [`9be7b06`](https://github.com/jagrat7/wallpaperengine/commit/9be7b06763eaff3164281355ebf4dcb93239204a) (`cameraShakeOffset`, `Camera::update`). Images, text, particles and models pan with the view, including perspective layers in an ortho scene. Full-screen and passthrough layers stay put. |
+| `camerashake`, `camerashakespeed`, `camerashakeamplitude`, `camerashakeroughness` | FUN_140195650, called each frame from the camera update FUN_140185270 when flag bit `0x80` is set. It adds one offset to both eye and centre, so the camera pans without turning. With `t = speed² × time`: `v = (cos t, sin 1.333t, sin t)`. If `r = roughness³` is above 0.001 and isn't 1, `v` keeps its direction and its length becomes `‖v‖^r`. A perspective scene moves by `v × amplitude × 0.1` world units. An orthographic scene drops z and moves by `v × amplitude × 0.01 × canvas height`. Defaults: speed 3, amplitude 0.5, roughness 1. | Drawn since [`9be7b06`](https://github.com/jagrat7/lovely/commit/9be7b06763eaff3164281355ebf4dcb93239204a) (`cameraShakeOffset`, `Camera::update`). Images, text, particles and models pan with the view, including perspective layers in an ortho scene. Full-screen and passthrough layers stay put. |
 | `fov`, `perspectiveoverridefov` | FUN_140185270 picks `perspectiveoverridefov` in an ortho scene and `fov` otherwise, then clamps the result to 0.1–179.9°. FUN_14017fb40 builds the projection from it. Defaults: fov 50, override 95. | Already drawn. The override default was 0, which fell back to `fov`. It is now 95, both are clamped, and an ortho scene's perspective particles use the override too. |
 | `zoom` | FUN_14017bb40 scales the ortho projection by `zoom` about the canvas centre. The scene's FBO isn't resized. | Already drawn the same way: the ortho extent is divided by `zoom`. |
 | `gravitydirection`, `gravitystrength`, `windenabled`, `winddirection`, `windstrength` | Parsed and stored, with defaults gravity (0, −1, 0) × 1 and wind (0.707, 0.707, 0) × 1, off. Nothing reads them at runtime. The only references to their fields (`0x3e4`–`0x400`) and to the wind flag (`0x10000`) are the property table, its reflection getters and setters, and the defaults. Puppet bone physics (in FUN_140218550, also reachable through the script calls `applyBonePhysicsImpulse` and `resetBonePhysicsSimulation`) has its own per-bone gravity settings, and particles have their own `gravity` operator. Neither reads the scene values. | Not drawn, because Wallpaper Engine doesn't draw them either. We have no bone physics. |
 
-Two other differences from Wallpaper Engine remain. Shake there also passes through the parallax update, which smooths the eye position into `g_ParallaxPosition`. The pan's effect on parallax is a tiny fraction of the canvas width, and it isn't reproduced. Perspective image layers also ignore x/y rotation here, so a layer only shows the fov through its depth.
+One other difference from Wallpaper Engine remains. Shake there also passes through the parallax update, which smooths the eye position into `g_ParallaxPosition`. The pan's effect on parallax is a tiny fraction of the canvas width, and it isn't reproduced.
 
 Every number was checked with a real headless render of the maker's verify scene (1280×720, copied with only `general` changed). The tracked marker is the moon's centroid, at (900, 260) when nothing moves.
 
@@ -138,6 +138,57 @@ Every number was checked with a real headless render of the maker's verify scene
 | Gravity 50 and wind 1000 along +x, wind on | identical to shake off | no effect |
 
 Decompiles and the disassembly are in ignored `dev/re/out/decomp/wallpaper64/` and `dev/re/out/wallpaper64.asm`. `dev/re/out/ghidra-scripts/WeDisp.java` lists every function that addresses a given set of struct offsets. Test projects, frames and the stream checker are in `dev/re/out/scene-general/`.
+
+## Layer tilt
+
+Wallpaper Engine 2.8.52 (`wallpaper64.exe`) does tilt image layers in 2D scenes. Our renderer read only `angles.z` until [`3a60c48f`](https://github.com/jagrat7/lovely/commit/3a60c48f).
+
+| Question | Wallpaper Engine |
+|---|---|
+| How `angles` turn a layer | FUN_1401d9700 builds the rotation as `Rz · Ry · Rx` from radians, with Y up and +Z towards the viewer. A positive X brings the top edge closer, and a positive Y sends the right edge away. |
+| Parents | FUN_140181170 makes the layer's matrix from origin, rotation and scale, and multiplies it by the parent's whole matrix, so a parent's tilt carries over. |
+| Without `perspective` | The layer uses the scene's orthographic projection (FUN_14017fb40), so a tilt only narrows it. The depth range is −2000 to 2000. |
+| With `perspective` | FUN_1401e4b70 swaps in the matrices from FUN_1401e1c30 while flag `0x80` is set: a camera over the canvas's centre, at `height / 2 / tan(fov / 2)`, with `perspectiveoverridefov`. The near side is drawn larger. That the flag is `perspective` is inferred: the scripting typings describe that property as "perspective rendering instead of flat rendering". |
+
+The flag is read layer by layer, so the maker writes a composition layer's `perspective` on the layers in it too. Without that they are drawn flat and cut to the tilted outline.
+
+Headless 640×360 renders of 13 pictures (each axis, all three together, past 90°, perspective, FOV 40 with zoom 1.4, a side behind the camera, and Water Ripple) were compared pixel by pixel with the shape the editor picks. At most 47 edge pixels differed. In 11 Workshop scenes, the old and new renderer differed about as much as two runs of the old one did.
+
+### Layers other than pictures
+
+The installed Workshop scenes show which layers Wallpaper Engine's editor turns:
+
+| Layer | In these scenes | `angles` not zero | X or Y not zero | `perspective` |
+|---|---|---|---|---|
+| Caption | 330 | 40 | 5 | on the layer, true in 1 |
+| Solid | 120 | 7 | 1 | on the layer, never true |
+| Particle | 903 | 451 | 20 | flag 4 in the particle definition |
+| Plain group | 50 | 5 | 0 | none: a group draws nothing |
+
+- Captions take the same transform chain and camera as pictures (`CObject::resolveTransform` and `layerProjection`). That includes a parent's scale, which captions used to ignore: of 15 Workshop scenes compared, the captions of four got smaller, and their title and date stopped overlapping, as in the authors' previews.
+- An emitter's projection belongs to its definition file, which other emitters may share. Once a layer sets its own, the maker writes copies under `particles/wpx-<id>-deep` or `-flat`, children included, because each child system reads its own flag.
+- The pointer and world-space control points are turned back into a turned emitter's space, so an emitter that follows the pointer still does.
+
+Not covered: a particle system ignores its parent's transform altogether, lights take only the Z rotation of a tilted parent, and a script's cursor events use the untilted rectangle. The maker only puts pictures and solids in groups, so its projects don't meet the first two.
+
+## Particle elements
+
+Wallpaper Engine 2.9.74's `wallpaper64.exe` reads a particle file in `0x1401daaa0`, with the defaults of each element in `0x1401cb910`–`0x1401d5e30`. It emits in `0x140211f50`, runs initializers in `0x140215b90` and operators in `0x140219a10`. The renderer's versions are in `Render/Objects/CParticleElements.cpp`. Their fields are read by name (`Data/Model/ParticleFields.h`), so an element needs no parser of its own. `--help` lists `particle-elements`.
+
+What Wallpaper Engine does that the names don't tell:
+
+- **Color, opacity and size start over each frame.** They go back to what the particle was made with, and every operator multiplies what the one before it left. Two Size change operators therefore both count. Position and velocity carry on.
+- **Blend in and out** (`blendinstart` to `blendoutend`) fade any operator over a particle's life.
+- **`disabledinstanceoverrides`** keeps an element away from the layer's settings: 1 size, 2 lifetime, 4 color, 8 speed.
+- **The numbers in a file count Y up**, and the renderer's particle space counts it down.
+- **A particle that keeps one random frame** shows only that frame. Flag 2 of the system turns blending between frames off for the others.
+- **Start time** is run through before the first frame, in at most 900 steps.
+- **A child copies a control point of its parent** when flag 4 is set, or when the file has no flags at all and names one.
+- `vortex` is the old spelling of `vortex_v2`.
+
+Path elements read the curve the scene's path object gives (`CPath`), through `Render/Objects/ParticlePath.h`.
+
+`src/main/utils/maker-particles.test.ts` renders every element off screen with `LWE_RENDER_TESTS=1`, and measures the ones that move or place particles.
 
 ## Reproduce
 
@@ -156,7 +207,7 @@ Unsupported container/section versions still reject the puppet and let the calle
 
 The helper pins GLM 1.0.1 (`0af55ccecd98d4e5a8d1fad7de25ba429d60e863`) under `dev/re/out/`; the submodule pins the renderer. Other development libraries already present on this machine are required by CMake; no system packages are installed by the helper. The CEF distribution is downloaded by the fork's CMake configuration into its build directory. Builds default to two jobs; `WE_RE_BUILD_JOBS` changes this.
 
-For development use, prepend `dev/re/out/renderer-build/output` to `PATH` when launching the app or its verification runner. This preserves the existing `linux-wallpaperengine` process interface and leaves the system installation available as a baseline.
+For development use, prepend `dev/re/out/renderer-build/output` to `PATH` when launching the app or its verification runner. This preserves the existing `lovely` process interface and leaves the system installation available as a baseline.
 
 `dev/maker/puppet-runtime.ts <fixture-directory> --morphs` captures nine scenes. Prepend the candidate executable's directory to `PATH` and set `WE_RE_RENDERER_LABEL` and `WE_RE_RENDERER_LIBRARY` to record the correct label and library hash. Use the isolated Xvfb environment from [prototype.md](prototype.md); both `WAYLAND_DISPLAY` and `HYPRLAND_INSTANCE_SIGNATURE` must be unset. The runner also requires visible fixture-colored pixels, so an unrelated nonblank frame does not pass.
 
@@ -172,6 +223,6 @@ Keep reusable fixes as small commits on the fork. The existing fork supplies sub
 
 ## No playlists in the engine
 
-WallpaperX owns playlists, so the fork's own playlist system is removed ([`66c3634`](https://github.com/jagrat7/wallpaperengine/commit/66c3634e)…[`5f26cd5`](https://github.com/jagrat7/wallpaperengine/commit/5f26cd59)). Gone: the lane system (`rotate-set`, `playlist-set`, `lanes-set`, `schedule-set`, `next`, `prev`, timed advance, rotation state) and the `lwe-ui/` control panel. The daemon keeps `show` and its other verbs, and restores only the current wallpaper. Old state files with lane fields still load; those fields are dropped on the next save. No rendering code changed.
+WallpaperX owns playlists, so the fork's own playlist system is removed ([`66c3634`](https://github.com/jagrat7/lovely/commit/66c3634e)…[`5f26cd5`](https://github.com/jagrat7/lovely/commit/5f26cd59)). Gone: the lane system (`rotate-set`, `playlist-set`, `lanes-set`, `schedule-set`, `next`, `prev`, timed advance, rotation state) and the `lwe-ui/` control panel. The daemon keeps `show` and its other verbs, and restores only the current wallpaper. Old state files with lane fields still load; those fields are dropped on the next save. No rendering code changed.
 
-Upstream's `--playlist` and `--steamplaylist` stay ([`140649a`](https://github.com/jagrat7/wallpaperengine/commit/140649a5)): app releases before native playlists launch it with that flag. WallpaperX itself neither passes it nor checks `--help` for it any more ([ADR 0006](../adr/0006-playlist-rotation-on-effect-fibers.md)).
+Builds up to 1.4.0 still list upstream's `--playlist` and `--steamplaylist`; 1.5.0 dropped them. WallpaperX neither passes them nor checks `--help` for them ([ADR 0006](../adr/0006-playlist-rotation-on-effect-fibers.md)), so it runs either build. App releases before native playlists need the flag.

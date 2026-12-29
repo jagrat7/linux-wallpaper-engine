@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useMemo, type ReactNode } from 'react'
 import { FilterBar } from '@/components/filter-bar'
 import type { FilterMarks } from '@/components/filter-list'
 import { SortMenu } from '@/components/sort-menu'
@@ -7,7 +7,7 @@ import {
   useWallpaperSearchQuery,
   useWallpaperSort,
 } from '@/contexts/wallpaper-search-context'
-import { WALLPAPER_COLORS } from '@wallpaperx/contracts/color'
+import { isCustomColor, WALLPAPER_COLORS } from '@wallpaperx/contracts/color'
 import { COMPATIBILITY_OPTIONS } from '@wallpaperx/contracts/compatibility'
 import type { FilterField } from '@wallpaperx/contracts/remote'
 import { SORT_OPTIONS } from '@wallpaperx/contracts/sort'
@@ -21,15 +21,15 @@ const COMPATIBILITY_MARKS: FilterMarks = {
 const toOption = (value: string) => ({ label: value, value })
 
 interface LibraryFilterBarProps {
-  /** How many wallpapers the filters leave; undefined until the library is read. */
-  count: number | undefined
   /** How many wallpapers each tag would leave, from `countTags`. */
   tagCounts: Record<string, number>
-  className?: string
+  /** The page's own buttons, at the bar's start and end. */
+  start?: ReactNode
+  end?: ReactNode
 }
 
 /** The filter bar of the user's own library, on Installed and in the playlist editor. */
-export function LibraryFilterBar({ count, tagCounts, className }: LibraryFilterBarProps) {
+export function LibraryFilterBar({ tagCounts, start, end }: LibraryFilterBarProps) {
   const { searchQuery, setSearchQuery } = useWallpaperSearchQuery()
   const { sortBy, setSortBy, sortOrder, setSortOrder } = useWallpaperSort()
   const filter = useWallpaperFilter()
@@ -78,7 +78,8 @@ export function LibraryFilterBar({ count, tagCounts, className }: LibraryFilterB
       }
       case 'color': {
         // One colour at a time: another swaps it, the same one clears it
-        const color = findOptionValue(WALLPAPER_COLORS, value)
+        const color =
+          findOptionValue(WALLPAPER_COLORS, value) ?? (isCustomColor(value) ? value : undefined)
         return color && filter.setFilterColor(filter.filterColor.includes(color) ? [] : [color])
       }
     }
@@ -87,6 +88,7 @@ export function LibraryFilterBar({ count, tagCounts, className }: LibraryFilterB
   return (
     <FilterBar
       scope="installed"
+      customColors
       placeholder="Search wallpapers..."
       searchQuery={searchQuery}
       setSearchQuery={setSearchQuery}
@@ -102,17 +104,20 @@ export function LibraryFilterBar({ count, tagCounts, className }: LibraryFilterB
       onToggle={toggle}
       onClear={filter.clearAllFilters}
       marks={{ compatibility: COMPATIBILITY_MARKS, tags: { counts: tagCounts } }}
-      count={count}
       sort={
-        <SortMenu
-          options={SORT_OPTIONS}
-          value={sortBy}
-          onChange={setSortBy}
-          order={sortOrder}
-          onOrderChange={setSortOrder}
-        />
+        <>
+          <SortMenu
+            options={SORT_OPTIONS}
+            value={sortBy}
+            onChange={setSortBy}
+            order={sortOrder}
+            onOrderChange={setSortOrder}
+          />
+          {end}
+        </>
       }
-      className={className}
+      start={start}
+      leadsPage
     />
   )
 }

@@ -1,10 +1,9 @@
-import type { ChildProcess } from 'node:child_process'
 import { Array as Arr, Clock, Context, Effect, Fiber, FiberSet, Layer } from 'effect'
 import { hostCommandExists } from '../utils/host'
 import type { ProbeResult } from '@wallpaperx/contracts/renderer'
 import type { Wallpaper } from '@wallpaperx/contracts/wallpaper'
 import { WALLPAPER_ENGINE_BACKEND, type WallpaperKey } from '@wallpaperx/contracts/provider'
-import { wallpaperKey } from '@wallpaperx/contracts/utils/wallpaper-key'
+import { wallpaperKey } from '@wallpaperx/wallpaper-key'
 import {
   type CompatibilityResult,
   type CompatibilityStatus,
@@ -20,6 +19,7 @@ import {
   recordScan,
 } from './compatibility.sql'
 import { parseStderrToStatus } from './compatibility.utils'
+import type { BackendOutput } from './compatibility.types'
 
 /**
  * How each wallpaper runs on this machine: what a probe or a running backend
@@ -42,7 +42,7 @@ export class CompatibilityService extends Context.Service<
      * while that is being checked; a wallpaper with a result is let go then, so
      * its output is not kept. Never throws: a database error is logged.
      */
-    monitorProcess(proc: ChildProcess, wallpaperId: WallpaperKey): void
+    monitorProcess(proc: BackendOutput, wallpaperId: WallpaperKey): void
 
     /** Saves the user's mark on a wallpaper. A scan never replaces it. */
     setCompatibility(
@@ -105,7 +105,7 @@ export class CompatibilityService extends Context.Service<
        * while that is being checked; a wallpaper with a result is let go then, so
        * its output is not kept. Never throws: a database error is logged.
        */
-      function monitorProcess(proc: ChildProcess, wallpaperId: WallpaperKey): void {
+      function monitorProcess(proc: BackendOutput, wallpaperId: WallpaperKey): void {
         let stderrData = ''
         // Undefined while the database is asked whether to record this wallpaper
         let recording: boolean | undefined

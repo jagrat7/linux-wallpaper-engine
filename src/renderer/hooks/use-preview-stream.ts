@@ -1,5 +1,9 @@
-import { useEffect, useRef, useState, type RefObject } from 'react'
-import { MAKER_POINTER_SAMPLE_BYTES, MAKER_PREVIEW_FPS } from '@wallpaperx/contracts/maker'
+import { useEffect, useEffectEvent, useRef, useState, type RefObject } from 'react'
+import {
+  MAKER_POINTER_SAMPLE_BYTES,
+  MAKER_PREVIEW_FPS,
+  type MakerDraft,
+} from '@wallpaperx/contracts/maker'
 import { frameSplitter } from '@/lib/frame-stream'
 
 interface PreviewStream {
@@ -18,12 +22,17 @@ interface PreviewStream {
  * frames, drawn as they arrive. Reading stops while the window is hidden or the canvas is off
  * screen, and a renderer whose frames are not read waits without drawing. A new `url` (after a
  * save) or unmounting cancels the fetch, which stops the renderer. The canvas keeps the last
- * frame until the next stream draws over it.
+ * frame until the next stream draws over it. A `draft` plays instead of the saved project.
  */
 export function usePreviewStream(
   canvasRef: RefObject<HTMLCanvasElement | null>,
   url: string | null,
+  draft?: MakerDraft,
+  onStats?: (stats: { width: number; height: number; fps: number }) => void,
 ): PreviewStream {
+  const report = useEffectEvent((width: number, height: number, fps: number) =>
+    onStats?.({ width, height, fps }),
+  )
   const [drawn, setDrawn] = useState<{ url: string | null; any: boolean }>({
     url: null,
     any: false,
@@ -78,6 +87,8 @@ export function usePreviewStream(
     signal.addEventListener('abort', maybeWake)
 
     let first = true
+    let frames = 0
+    let since = performance.now()
     const push = frameSplitter((frame) => {
       if (canvas.width !== frame.width) canvas.width = frame.width
       if (canvas.height !== frame.height) canvas.height = frame.height
@@ -85,6 +96,13 @@ export function usePreviewStream(
       if (first) {
         first = false
         setDrawn({ url, any: true })
+      }
+      const now = performance.now()
+      frames++
+      if (now - since >= 1000) {
+        report(frame.width, frame.height, Math.round((frames * 1000) / (now - since)))
+        since = now
+        frames = 0
       }
       unpainted += 1
       if (unpainted > 1) return
@@ -110,7 +128,11 @@ export function usePreviewStream(
     }
 
     const play = async () => {
-      const response = await fetch(session, { signal, cache: 'no-store' })
+      const response = await fetch(draft ? `${session}&draft` : session, {
+        signal,
+        cache: 'no-store',
+        ...(draft && { method: 'POST', body: JSON.stringify(draft) }),
+      })
       if (!response.ok || !response.body) throw new Error(await response.text())
       const reader = response.body.getReader()
       input.send = () => void sendPointer()
@@ -137,7 +159,7 @@ export function usePreviewStream(
       observer.disconnect()
       input.edges.length = 0
     }
-  }, [canvasRef, url])
+  }, [canvasRef, url, draft])
 
   const error = failure && failure.url === url ? failure.error : null
   return {

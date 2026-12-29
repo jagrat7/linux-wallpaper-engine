@@ -1,13 +1,9 @@
 import { randomUUID } from 'node:crypto'
 import { Cache, Clock, Context, Effect, Exit, Layer } from 'effect'
 import { CACHE_TTL } from '@wallpaperx/contracts/app'
-import {
-  followsTheme,
-  type Playlist,
-  type PlaylistDraft,
-  type PlaylistRef,
-} from '@wallpaperx/contracts/playlist'
+import { type Playlist, type PlaylistDraft, type PlaylistRef } from '@wallpaperx/contracts/playlist'
 import type { MutationResult } from '@wallpaperx/contracts/wallpaper'
+import { followsTheme } from '@wallpaperx/playlist'
 import { DatabaseService } from '../database/database'
 import { SystemThemeService } from '../system-theme/system-theme'
 import { findAssetsDir, readSteamLibraries, resolveItems, steamRoots } from './playlist.utils'
@@ -95,8 +91,15 @@ export class PlaylistService extends Context.Service<
       )
       const resolveSteamLibraryPaths = (basePaths?: readonly string[]) =>
         Effect.flatMap(steamRoots(basePaths), (roots) => Cache.get(libraries, roots.join('\0')))
+      // Not in a remembered library, it may be in one Steam added since, so the lists are read again
       const resolveWallpaperEngineAssetsDir = (basePaths?: string[]) =>
-        resolveSteamLibraryPaths(basePaths).pipe(Effect.flatMap(findAssetsDir), Effect.orDie)
+        Effect.gen(function* () {
+          const key = (yield* steamRoots(basePaths)).join('\0')
+          return (
+            (yield* findAssetsDir(yield* Cache.get(libraries, key))) ??
+            (yield* findAssetsDir(yield* Cache.refresh(libraries, key)))
+          )
+        }).pipe(Effect.orDie)
 
       /** `saved` with what their items stand for now. Asks for the theme only when one of them follows it. */
       const resolved = (saved: readonly SavedPlaylist[]) =>

@@ -1,23 +1,22 @@
-import { ArrowLeft, Save, Check, CheckCheck, XCircle } from 'lucide-react'
-import { Button } from '@/components/ui/button'
+import { Check, CheckCheck, XCircle } from 'lucide-react'
 import { IconButton } from '@/components/ui/icon-button'
 import { LibraryFilterBar } from '../wallpaper/library-filter-bar'
 import {
   VirtualizedWallpaperGrid,
   type VirtualizedWallpaperGridHandle,
 } from '../wallpaper/virtualized-wallpaper-grid'
-import { PlaylistSettingsBar } from './playlist-settings-bar'
-import { SelectedChips, type SelectedChip } from './selected-chips'
+import { WallpaperGridShell } from '../wallpaper/wallpaper-grid-shell'
+import { PlaylistPanel } from './playlist-panel'
 import type { Playlist } from '@wallpaperx/contracts/playlist'
 import type { Wallpaper } from '@wallpaperx/contracts/wallpaper'
 import type { WallpaperKey } from '@wallpaperx/contracts/provider'
-import { parseWallpaperKey, wallpaperKey } from '@wallpaperx/contracts/utils/wallpaper-key'
+import { wallpaperKey } from '@wallpaperx/wallpaper-key'
 import { useWallpaperColors } from '@/hooks/use-wallpaper-colors'
 import { useWallpapers, countTags, filterAndSortWallpapers } from '@/hooks/use-wallpapers'
 import { useWallpaperSearch } from '@/contexts/wallpaper-search-context'
-import { itemRef, usePlaylistEditor } from '@/hooks/use-playlist-editor'
+import { usePlaylistEditor } from '@/hooks/use-playlist-editor'
+import { wallpapersByKey } from '@/lib/utils'
 import { useMemo, useCallback, useState, useRef } from 'react'
-import { ErrorMessage } from '@/components/error-message'
 
 interface PlaylistEditorGridProps {
   editPlaylist?: Playlist | null
@@ -92,58 +91,30 @@ export function PlaylistEditorGrid({ editPlaylist }: PlaylistEditorGridProps) {
     [editor.selectedSet],
   )
 
-  // How many wallpapers the current theme comes with
-  const themeCount = useMemo(
-    () => offered.filter(({ provider }) => provider === 'theme').length,
-    [offered],
+  const installed = useMemo(() => wallpapersByKey(transformedWallpapers), [transformedWallpapers])
+
+  const desktopTheme = useMemo(
+    () => ({
+      name: theme,
+      wallpapers: offered.filter(({ provider }) => provider === 'theme'),
+      all: themes,
+    }),
+    [theme, offered, themes],
   )
 
-  // The playlist's items in order, as chips. A wallpaper not installed is named by its id
-  const selectedChips = useMemo(() => {
-    const byId = new Map(transformedWallpapers.map((w) => [wallpaperKey(w.provider, w.id), w]))
-    const chips = new Map<string, SelectedChip>()
-    for (const item of editor.items) {
-      const ref = itemRef(item)
-      if (chips.has(ref)) continue
-      const wallpaper = ref === 'theme' ? undefined : byId.get(ref)
-      chips.set(ref, {
-        ref,
-        title:
-          ref === 'theme'
-            ? 'Desktop theme'
-            : (wallpaper?.title ?? parseWallpaperKey(ref)?.id ?? ref),
-        missing:
-          ref === 'theme'
-            ? themeCount === 0 && (theme ? `None in ${theme}` : 'No themes found')
-            : !wallpaper && 'Not installed',
-        ...(ref === 'theme' && { note: `${theme} · ${themeCount}` }),
-        when: item.when,
-      })
-    }
-    return [...chips.values()]
-  }, [transformedWallpapers, editor.items, theme, themeCount])
-
-  const handleNavigateToWallpaper = useCallback(
-    (id: WallpaperKey) => {
-      const wallpaper = transformedWallpapers.find((w) => wallpaperKey(w.provider, w.id) === id)
-      if (!wallpaper) {
-        setNavigateError(
-          'This wallpaper is not installed. Reinstall it, or remove it from the playlist.',
-        )
-        return
-      }
-      if (!filteredWallpapers.includes(wallpaper)) {
-        setNavigateError(
-          'This wallpaper is hidden by your current filters. Adjust filters to find it.',
-        )
-        return
-      }
-
+  const scrollToWallpaper = (id: WallpaperKey) => {
+    const wallpaper = installed.get(id)
+    if (wallpaper && filteredWallpapers.includes(wallpaper)) {
       setNavigateError(null)
       gridRef.current?.scrollToPath(wallpaper.path)
-    },
-    [transformedWallpapers, filteredWallpapers],
-  )
+      return
+    }
+    setNavigateError(
+      wallpaper
+        ? 'This wallpaper is hidden by your current filters. Adjust filters to find it.'
+        : 'This wallpaper is not installed. Reinstall it, or remove it from the playlist.',
+    )
+  }
 
   // True when every currently-visible wallpaper is already selected
   const allFilteredSelected = useMemo(
@@ -167,98 +138,61 @@ export function PlaylistEditorGrid({ editPlaylist }: PlaylistEditorGridProps) {
   const visibleIds = () => filteredWallpapers.map((w) => wallpaperKey(w.provider, w.id))
 
   return (
-    <div className="flex h-full flex-col">
-      <div className="mb-6 space-y-4">
-        {/* Header */}
-        <div className="flex flex-row items-center justify-between">
-          <div className="flex items-center gap-4">
-            <Button variant="ghost" size="icon-sm" onClick={editor.handleBack}>
-              <ArrowLeft className="size-4" />
-            </Button>
-            <div>
-              <h1 className="text-2xl font-bold">
-                {editor.isEditing ? 'Edit Playlist' : 'New Playlist'}
-              </h1>
-              <p className="text-muted-foreground">Select wallpapers to add to your playlist</p>
-            </div>
-          </div>
-          <div className="flex items-center gap-2">
-            <Button variant="outline" onClick={editor.handleBack}>
-              Cancel
-            </Button>
-            <Button onClick={() => editor.form.handleSubmit()} className="gap-2">
-              <Save className="size-4" />
-              {editor.isSaving ? 'Saving...' : 'Save Playlist'}
-            </Button>
-          </div>
-        </div>
+    // Reaches under the bottom bar, so the playlist can be as tall as the window
+    <div className="-mb-(--bottom-bar-space) flex min-h-[calc(100%+var(--bottom-bar-space))] flex-col">
+      <h1 className="sr-only">{editor.isEditing ? 'Edit Playlist' : 'New Playlist'}</h1>
 
-        {/* Settings */}
-        <PlaylistSettingsBar
-          form={editor.form}
-          selectedCount={
-            editor.selectedSet.has('theme')
-              ? editor.items.length - 1 + themeCount
-              : editor.items.length
-          }
-          themes={themes}
-          onStartWhenChange={editor.setStartWhen}
-          serverError={editor.serverError}
-          onClearServerError={editor.clearServerError}
-        />
+      {/* Search + filters + select-all */}
+      <LibraryFilterBar
+        tagCounts={tagCounts}
+        start={
+          <IconButton
+            icon={allFilteredSelected ? XCircle : CheckCheck}
+            size="sm"
+            pressed={allFilteredSelected}
+            onClick={() =>
+              allFilteredSelected
+                ? editor.removeWallpapers(visibleIds())
+                : editor.addWallpapers(visibleIds())
+            }
+            title={allFilteredSelected ? 'Deselect All' : 'Select All'}
+          />
+        }
+      />
 
-        {/* The playlist's items as removable chips */}
-        <SelectedChips
-          items={selectedChips}
-          themes={themes}
-          onRemove={(ref) => editor.removeItems([ref])}
-          onWhenChange={editor.setWhen}
-          onAddTheme={editor.addTheme}
-          onChipClick={handleNavigateToWallpaper}
-        />
-        <ErrorMessage
-          message={navigateError}
-          setMessage={setNavigateError}
-          className="bg-destructive/10"
-        />
-
-        {/* Search + filters + select-all */}
-        <div className="flex items-center gap-2">
-          <div className="flex shrink-0 items-center gap-1">
-            <IconButton
-              icon={allFilteredSelected ? XCircle : CheckCheck}
-              size="sm"
-              pressed={allFilteredSelected}
-              onClick={() =>
-                allFilteredSelected
-                  ? editor.removeItems(visibleIds())
-                  : editor.addWallpapers(visibleIds())
+      <WallpaperGridShell
+        details={
+          <PlaylistPanel
+            editor={editor}
+            installed={installed}
+            theme={desktopTheme}
+            onPick={scrollToWallpaper}
+            pickError={navigateError}
+            setPickError={setNavigateError}
+          />
+        }
+      >
+        {(columns, width) => (
+          <div className="pb-(--bottom-bar-space)">
+            <VirtualizedWallpaperGrid
+              ref={gridRef}
+              wallpapers={filteredWallpapers}
+              isLoading={isLoading || (isReadingColors && filteredWallpapers.length === 0)}
+              compatibilityMap={compatibilityMap}
+              showCompatibilityDot={appSettings?.showCompatibilityDot ?? true}
+              columns={columns}
+              width={width}
+              isSelected={isSelected}
+              onCardClick={editor.handleToggleWallpaper}
+              emptyMessage="No wallpapers found"
+              emptySubMessage={
+                searchQuery ? 'Try a different search term' : 'Install wallpapers first'
               }
-              title={allFilteredSelected ? 'Deselect All' : 'Select All'}
+              renderCardOverlay={renderCardOverlay}
             />
           </div>
-          <LibraryFilterBar
-            className="flex-1"
-            count={isLoading ? undefined : filteredWallpapers.length}
-            tagCounts={tagCounts}
-          />
-        </div>
-      </div>
-
-      {/* Wallpaper grid */}
-      <VirtualizedWallpaperGrid
-        ref={gridRef}
-        wallpapers={filteredWallpapers}
-        isLoading={isLoading || (isReadingColors && filteredWallpapers.length === 0)}
-        compatibilityMap={compatibilityMap}
-        showCompatibilityDot={appSettings?.showCompatibilityDot ?? true}
-        density={appSettings?.wallpaperGridDensity}
-        isSelected={isSelected}
-        onCardClick={editor.handleToggleWallpaper}
-        emptyMessage="No wallpapers found"
-        emptySubMessage={searchQuery ? 'Try a different search term' : 'Install wallpapers first'}
-        renderCardOverlay={renderCardOverlay}
-      />
+        )}
+      </WallpaperGridShell>
     </div>
   )
 }

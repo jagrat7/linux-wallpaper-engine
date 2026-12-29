@@ -64,7 +64,7 @@ const facts = (
 const route = (input: Partial<InstallRoute> = {}): InstallRoute => ({
   method: 'aur',
   tool: 'yay',
-  package: 'linux-wallpaperengine-git',
+  package: 'lovely-git',
   elevated: true,
   ...input,
 })
@@ -106,7 +106,7 @@ describe('pickInstallRoute', () => {
   it('says to get an AUR helper when Arch has none', () => {
     expect(pickInstallRoute(PACKAGED_ENGINE, facts(OMARCHY, ['pacman', 'pkexec']))).toEqual({
       unsupported:
-        'No AUR helper found. Install paru or yay, or install linux-wallpaperengine-git from the AUR yourself.',
+        'No AUR helper found. Install paru or yay, or install lovely-git from the AUR yourself.',
     })
   })
 
@@ -120,7 +120,7 @@ describe('pickInstallRoute', () => {
       route: {
         method: 'nix',
         tool: 'nix',
-        package: 'linux-wallpaperengine',
+        package: 'lovely',
         elevated: false,
       },
     })
@@ -131,18 +131,18 @@ describe('pickInstallRoute', () => {
     expect(
       pickInstallRoute(PACKAGED_ENGINE, facts(UBUNTU, ['nix', 'nix-env'], false, nixEnv)),
     ).toEqual({
-      route: { method: 'nix', tool: 'nix-env', package: 'linux-wallpaperengine', elevated: false },
+      route: { method: 'nix', tool: 'nix-env', package: 'lovely', elevated: false },
     })
     expect(
       pickInstallRoute(
         PACKAGED_ENGINE,
         facts(UBUNTU, ['nix', 'nix-env'], false, {
           ...nixEnv,
-          ...program({ kind: 'nix', package: 'linux-wallpaperengine' }, true),
+          ...program({ kind: 'nix', package: 'lovely' }, true),
         }),
       ),
     ).toEqual({
-      route: { method: 'nix', tool: 'nix-env', package: 'linux-wallpaperengine', elevated: false },
+      route: { method: 'nix', tool: 'nix-env', package: 'lovely', elevated: false },
     })
     // Without nix-env there, nix profile is not used in its place
     expect(pickInstallRoute(PACKAGED_ENGINE, facts(UBUNTU, ['nix'], false, nixEnv))).toEqual({
@@ -156,7 +156,7 @@ describe('pickInstallRoute', () => {
     })
     expect(pickInstallRoute(PACKAGED_ENGINE, facts(UBUNTU, ['pkexec']))).toEqual({
       unsupported:
-        'linux-wallpaperengine has no package for Ubuntu 24.04 LTS. Build it from source, or install Nix and try again.',
+        'Lovely has no package for Ubuntu 24.04 LTS. Build it from source, or install Nix and try again.',
     })
     expect(
       pickInstallRoute(PACKAGED_ENGINE, facts('ID=fedora\nNAME=Fedora Linux\n', ['dnf'])),
@@ -241,20 +241,12 @@ describe('pickInstallRoute, with a Debian or Fedora package installed', () => {
 describe('packageBuilds and backendPackageNames', () => {
   it('lists a package with its -git and -bin builds, whichever it is given', () => {
     expect(packageBuilds('awww')).toEqual(['awww', 'awww-git', 'awww-bin'])
-    expect(packageBuilds('linux-wallpaperengine-git')).toEqual([
-      'linux-wallpaperengine',
-      'linux-wallpaperengine-git',
-      'linux-wallpaperengine-bin',
-    ])
+    expect(packageBuilds('lovely-git')).toEqual(['lovely', 'lovely-git', 'lovely-bin'])
   })
 
   it('adds the packages the backend names as conflicts', () => {
     expect(backendPackageNames(AWWW_BACKEND)).toEqual(['awww', 'awww-git', 'awww-bin', 'swww'])
-    expect(backendPackageNames(PACKAGED_ENGINE)).toEqual([
-      'linux-wallpaperengine',
-      'linux-wallpaperengine-git',
-      'linux-wallpaperengine-bin',
-    ])
+    expect(backendPackageNames(PACKAGED_ENGINE)).toEqual(['lovely', 'lovely-git', 'lovely-bin'])
   })
 })
 
@@ -290,7 +282,7 @@ describe('pickInstallRoute, with a build already installed', () => {
       pickInstallRoute(
         PACKAGED_ENGINE,
         facts(OMARCHY, ['pacman', 'paru', 'pkexec'], false, {
-          ...program({ kind: 'aur', package: 'linux-wallpaperengine-git' }),
+          ...program({ kind: 'aur', package: 'lovely-git' }),
         }),
       ),
     ).toEqual({ route: route({ tool: 'paru' }) })
@@ -301,14 +293,14 @@ describe('pickInstallRoute, with a build already installed', () => {
       pickInstallRoute(
         PACKAGED_ENGINE,
         facts(OMARCHY, ARCH_TOOLS, true, {
-          ...program({ kind: 'pacman', package: 'linux-wallpaperengine-git' }),
+          ...program({ kind: 'pacman', package: 'lovely-git' }),
         }),
       ),
     ).toEqual({
       route: {
         method: 'pacman',
         tool: 'pacman',
-        package: 'linux-wallpaperengine-git',
+        package: 'lovely-git',
         elevated: true,
       },
     })
@@ -336,15 +328,10 @@ describe('pickInstallRoute, with a build already installed', () => {
     expect(
       pickInstallRoute(
         PACKAGED_ENGINE,
-        facts(
-          UBUNTU,
-          ['nix'],
-          false,
-          program({ kind: 'nix', package: 'linux-wallpaperengine' }, true),
-        ),
+        facts(UBUNTU, ['nix'], false, program({ kind: 'nix', package: 'lovely' }, true)),
       ),
     ).toEqual({
-      route: { method: 'nix', tool: 'nix', package: 'linux-wallpaperengine', elevated: false },
+      route: { method: 'nix', tool: 'nix', package: 'lovely', elevated: false },
     })
   })
 
@@ -352,15 +339,10 @@ describe('pickInstallRoute, with a build already installed', () => {
     expect(
       pickInstallRoute(
         PACKAGED_ENGINE,
-        facts(
-          NIXOS,
-          ['nix'],
-          false,
-          program({ kind: 'nix', package: 'linux-wallpaperengine' }, true),
-        ),
+        facts(NIXOS, ['nix'], false, program({ kind: 'nix', package: 'lovely' }, true)),
       ),
     ).toEqual({
-      route: { method: 'nix', tool: 'nix', package: 'linux-wallpaperengine', elevated: false },
+      route: { method: 'nix', tool: 'nix', package: 'lovely', elevated: false },
     })
   })
 
@@ -386,7 +368,7 @@ describe('pickInstallRoute, with a build already installed', () => {
       ),
     ).toEqual({
       unsupported:
-        'The linux-wallpaperengine on PATH was not installed by a package manager, so the app cannot update it. Update it the way you installed it, or remove it so the app can install linux-wallpaperengine.',
+        'The Lovely on PATH was not installed by a package manager, so the app cannot update it. Update it the way you installed it, or remove it so the app can install Lovely.',
     })
   })
 })
@@ -417,11 +399,11 @@ describe('pickInstallRoute, with another build installed but not on PATH', () =>
       pickInstallRoute(
         PACKAGED_ENGINE,
         facts(OMARCHY, ['pacman', 'nix'], false, {
-          installedPackages: ['linux-wallpaperengine-git'],
+          installedPackages: ['lovely-git'],
         }),
       ),
     ).toEqual({
-      unsupported: expect.stringContaining('will not install linux-wallpaperengine over it'),
+      unsupported: expect.stringContaining('will not install lovely over it'),
     })
   })
 
@@ -449,7 +431,7 @@ describe('installSteps', () => {
     expect(installSteps(route({ method: 'pacman', tool: 'pacman' }), 'install')).toEqual([
       {
         file: 'pkexec',
-        args: ['pacman', '-S', '--noconfirm', '--color', 'never', 'linux-wallpaperengine-git'],
+        args: ['pacman', '-S', '--noconfirm', '--color', 'never', 'lovely-git'],
       },
     ])
   })
@@ -470,7 +452,7 @@ describe('installSteps', () => {
           '--answeredit',
           'None',
           '--removemake',
-          'linux-wallpaperengine-git',
+          'lovely-git',
         ],
       },
     ])
@@ -488,28 +470,28 @@ describe('installSteps', () => {
           '--skipreview',
           '--removemake',
           '--rebuild',
-          'linux-wallpaperengine-git',
+          'lovely-git',
         ],
       },
     ])
   })
 
   it('adds the package to the Nix profile, and upgrades it in one step on a reinstall', () => {
-    const nix = route({ method: 'nix', tool: 'nix', package: 'linux-wallpaperengine' })
+    const nix = route({ method: 'nix', tool: 'nix', package: 'lovely' })
     const profile = ['--extra-experimental-features', 'nix-command flakes', 'profile']
     expect(installSteps(nix, 'install')).toEqual([
-      { file: 'nix', args: [...profile, 'install', 'nixpkgs#linux-wallpaperengine'] },
+      { file: 'nix', args: [...profile, 'install', 'nixpkgs#lovely'] },
     ])
     expect(installSteps(nix, 'reinstall')).toEqual([
-      { file: 'nix', args: [...profile, 'upgrade', 'linux-wallpaperengine'] },
+      { file: 'nix', args: [...profile, 'upgrade', 'lovely'] },
     ])
   })
 
   it('installs and reinstalls with nix-env -iA in a profile nix-env made', () => {
-    const nixEnv = route({ method: 'nix', tool: 'nix-env', package: 'linux-wallpaperengine' })
+    const nixEnv = route({ method: 'nix', tool: 'nix-env', package: 'lovely' })
     for (const kind of ['install', 'reinstall'] as const) {
       expect(installSteps(nixEnv, kind)).toEqual([
-        { file: 'nix-env', args: ['-f', '<nixpkgs>', '-iA', 'linux-wallpaperengine'] },
+        { file: 'nix-env', args: ['-f', '<nixpkgs>', '-iA', 'lovely'] },
       ])
     }
   })
@@ -558,7 +540,7 @@ describe('readInstallLine', () => {
   it('follows an AUR build through its phases, with CMake percent as progress', () => {
     expect(read([':: Resolving dependencies...']).phase).toBe('resolving')
     expect(read([':: (1/1) Downloaded PKGBUILD', 'Cloning into ...']).phase).toBe('downloading')
-    const building = read(['==> Making package: linux-wallpaperengine-git', '[ 42%] Building CXX'])
+    const building = read(['==> Making package: lovely-git', '[ 42%] Building CXX'])
     expect(building).toMatchObject({ phase: 'building', progress: 0.42 })
     const installing = read([
       '[100%] Built target',
@@ -579,9 +561,9 @@ describe('readInstallLine', () => {
 
   it('reads what Nix writes', () => {
     expect(read(['these 3 paths will be fetched (40 MiB download)']).phase).toBe('resolving')
-    expect(
-      read(["copying path '/nix/store/abc-linux-wallpaperengine' from 'https://cache'"]).phase,
-    ).toBe('downloading')
+    expect(read(["copying path '/nix/store/abc-lovely' from 'https://cache'"]).phase).toBe(
+      'downloading',
+    )
   })
 
   it('reads what apt-get and dnf write', () => {
@@ -605,8 +587,8 @@ describe('readInstallLine', () => {
 })
 
 describe('installFailure', () => {
-  const pacman = { file: 'pkexec', args: ['pacman', '-S', 'linux-wallpaperengine-git'] }
-  const yay = { file: 'yay', args: ['-S', '--sudo', 'pkexec', 'linux-wallpaperengine-git'] }
+  const pacman = { file: 'pkexec', args: ['pacman', '-S', 'lovely-git'] }
+  const yay = { file: 'yay', args: ['-S', '--sudo', 'pkexec', 'lovely-git'] }
 
   it('says the password prompt was dismissed or refused', () => {
     expect(installFailure({ step: pacman, exit: { code: 126, signal: null }, output: [] })).toBe(
@@ -690,7 +672,7 @@ describe('brokenReason', () => {
         ...run,
         code: 127,
         stderr:
-          'linux-wallpaperengine: error while loading shared libraries: libavcodec.so.61: cannot open shared object file: No such file or directory\n',
+          'lovely: error while loading shared libraries: libavcodec.so.61: cannot open shared object file: No such file or directory\n',
       }),
     ).toBe(
       'error while loading shared libraries: libavcodec.so.61: cannot open shared object file: No such file or directory',
@@ -708,13 +690,22 @@ describe('brokenReason', () => {
 
 // ── Versions ────────────────────────────────────────────────────────────────
 
-// linux-wallpaperengine's --help as our fork's release and upstream print it, and awww's `img --help` as clap
+// Lovely's --help as our fork's release and upstream print it, and awww's `img --help` as clap
 // prints it (fixtures/, shared with the fake programs in #test/helpers/fake-commands)
 const fixture = (name: string) =>
   fs.readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8')
-const ENGINE_HELP = fixture('linux-wallpaperengine-help.txt')
+const ENGINE_HELP = fixture('lovely-help.txt')
 const UPSTREAM_ENGINE_HELP = fixture('linux-wallpaperengine-help-upstream.txt')
 const AWWW_IMG_HELP = fixture('awww-img-help.txt')
+const ENGINE_ACCEPTS = [
+  '--headless',
+  '--frame-stream',
+  '--properties-file',
+  '--check-model',
+  'wraploop',
+  'layer-keyframes',
+  'animation-events',
+]
 
 // The same, from a build before --disable-particles
 const OLD_ENGINE_HELP = ENGINE_HELP.split('\n')
@@ -760,7 +751,7 @@ describe('unusableReason', () => {
 
   it('names the missing flags and the release that has them', () => {
     expect(unusableReason(PACKAGED_ENGINE, ran(OLD_ENGINE_HELP))).toBe(
-      'This version of linux-wallpaperengine cannot be used: `linux-wallpaperengine` has no --disable-particles. linux-wallpaperengine 1.2.0 or later is needed.',
+      'This version of Lovely cannot be used: `lovely` has no --disable-particles. Lovely 1.2.0 or later is needed.',
     )
     expect(
       unusableReason(AWWW_BACKEND, ran('Usage: awww img [OPTIONS] <IMAGE>\n  -o, --outputs <O>')),
@@ -800,14 +791,14 @@ describe('the fork', () => {
   it('reads a build of upstream, or of another fork, as unusable', () => {
     expect(unusableReason(FORK_ENGINE, ran(ENGINE_HELP))).toBeUndefined()
     expect(unusableReason(FORK_ENGINE, ran(UPSTREAM_ENGINE_HELP))).toBe(
-      'This version of linux-wallpaperengine cannot be used: `linux-wallpaperengine` has no --headless, --frame-stream. linux-wallpaperengine 1.2.0 or later from jagrat7/wallpaperengine is needed.',
+      'This version of Lovely cannot be used: `lovely` has no --headless, --frame-stream. Lovely 1.2.0 or later from jagrat7/lovely is needed.',
     )
   })
 })
 
 // Where a build the app downloaded from our fork came from
 const fromFork = (version: string) => ({
-  source: { kind: 'release', package: 'jagrat7/wallpaperengine' } as const,
+  source: { kind: 'release', package: 'jagrat7/lovely' } as const,
   version,
 })
 
@@ -824,7 +815,7 @@ describe('parseProgramVersion', () => {
     expect(parseProgramVersion(ran('1.2.0\n', { timedOut: true }))).toBeUndefined()
     expect(parseProgramVersion(ran('1.2.0\n', { code: null, signal: 'SIGTERM' }))).toBeUndefined()
     expect(parseProgramVersion(ran(''))).toBeUndefined()
-    expect(parseProgramVersion(ran('linux-wallpaperengine 1.2.0\n'))).toBeUndefined()
+    expect(parseProgramVersion(ran('lovely 1.2.0\n'))).toBeUndefined()
     expect(parseProgramVersion(ran('1.2.0\nextra\n'))).toBeUndefined()
     expect(parseProgramVersion(ran('nightly\n'))).toBeUndefined()
     expect(parseProgramVersion(ran(ENGINE_HELP))).toBeUndefined()
@@ -834,7 +825,7 @@ describe('parseProgramVersion', () => {
 describe('outdatedReason', () => {
   it('reads a download older than the release the app ships with as unusable', () => {
     expect(outdatedReason(FORK_ENGINE, fromFork('1.1.9'))).toBe(
-      'This version of linux-wallpaperengine is too old for this version of the app: 1.1.9 is installed, 1.2.0 or later is needed.',
+      'This version of Lovely is too old for this version of the app: 1.1.9 is installed, 1.2.0 or later is needed.',
     )
     expect(outdatedReason(FORK_ENGINE, fromFork('1.2.0-rc.1'))).toEqual(
       expect.stringContaining('1.2.0-rc.1 is installed'),
@@ -844,16 +835,16 @@ describe('outdatedReason', () => {
   it('reads any fork build whose binary reported an older version as unusable, whatever its source', () => {
     const origins = [
       { source: { kind: 'path' } as const },
-      { source: { kind: 'nix', package: 'linux-wallpaperengine' } as const, version: '1.1.9' },
+      { source: { kind: 'nix', package: 'lovely' } as const, version: '1.1.9' },
       {
-        source: { kind: 'aur', package: 'linux-wallpaperengine-fork-git' } as const,
+        source: { kind: 'aur', package: 'lovely-fork-git' } as const,
         version: 'r1800.b5a38a6',
       },
-      { source: { kind: 'pacman', package: 'linux-wallpaperengine' } as const, version: '1.1.9' },
+      { source: { kind: 'pacman', package: 'lovely' } as const, version: '1.1.9' },
     ]
     for (const origin of origins) {
       expect(outdatedReason(FORK_ENGINE, origin, '1.1.9')).toBe(
-        'This version of linux-wallpaperengine is too old for this version of the app: 1.1.9 is installed, 1.2.0 or later is needed.',
+        'This version of Lovely is too old for this version of the app: 1.1.9 is installed, 1.2.0 or later is needed.',
       )
       expect(outdatedReason(FORK_ENGINE, origin, '1.2.0')).toBeUndefined()
       expect(outdatedReason(FORK_ENGINE, origin, '1.3.3')).toBeUndefined()
@@ -866,7 +857,7 @@ describe('outdatedReason', () => {
     expect(outdatedReason(FORK_ENGINE, fromFork('nightly'))).toBeUndefined()
     expect(
       outdatedReason(FORK_ENGINE, {
-        source: { kind: 'aur', package: 'linux-wallpaperengine-git' },
+        source: { kind: 'aur', package: 'lovely-git' },
         version: '0.1',
       }),
     ).toBeUndefined()
@@ -878,7 +869,7 @@ describe('outdatedReason', () => {
     expect(programFacts(FORK_ENGINE, ran(ENGINE_HELP), fromFork('1.0.0'))).toEqual({
       ...fromFork('1.0.0'),
       unusable: expect.stringContaining('1.0.0 is installed, 1.2.0 or later is needed'),
-      accepts: ['--headless', '--frame-stream', '--properties-file'],
+      accepts: ENGINE_ACCEPTS,
     })
     expect(
       programFacts(FORK_ENGINE, ran(ENGINE_HELP), { source: { kind: 'path' } }, '1.1.9'),
@@ -886,23 +877,23 @@ describe('outdatedReason', () => {
       source: { kind: 'path' },
       version: '1.1.9',
       unusable: expect.stringContaining('1.1.9 is installed, 1.2.0 or later is needed'),
-      accepts: ['--headless', '--frame-stream', '--properties-file'],
+      accepts: ENGINE_ACCEPTS,
     })
     expect(
       programFacts(
         FORK_ENGINE,
         ran(ENGINE_HELP),
         {
-          source: { kind: 'aur', package: 'linux-wallpaperengine-fork-git' },
+          source: { kind: 'aur', package: 'lovely-fork-git' },
           version: 'r1800.abc',
         },
         '1.1.9',
       ),
     ).toEqual({
-      source: { kind: 'aur', package: 'linux-wallpaperengine-fork-git' },
+      source: { kind: 'aur', package: 'lovely-fork-git' },
       version: '1.1.9',
       unusable: expect.stringContaining('1.1.9 is installed, 1.2.0 or later is needed'),
-      accepts: ['--headless', '--frame-stream', '--properties-file'],
+      accepts: ENGINE_ACCEPTS,
     })
   })
 })
@@ -918,11 +909,7 @@ describe('acceptedFlags', () => {
     ).toEqual(['--no-cache'])
     expect(acceptedFlags(AWWW_BACKEND, ran('', { timedOut: true }))).toBeUndefined()
     expect(acceptedFlags(PACKAGED_ENGINE, ran(UPSTREAM_ENGINE_HELP))).toEqual([])
-    expect(acceptedFlags(PACKAGED_ENGINE, ran(ENGINE_HELP))).toEqual([
-      '--headless',
-      '--frame-stream',
-      '--properties-file',
-    ])
+    expect(acceptedFlags(PACKAGED_ENGINE, ran(ENGINE_HELP))).toEqual(ENGINE_ACCEPTS)
     expect(acceptedFlags(IMAGE_BACKEND, ran('  --output\n  --image\n  --mode\n'))).toBeUndefined()
   })
 })
@@ -940,11 +927,10 @@ describe('parsePacmanOwner', () => {
       package: 'awww',
       version: '0.12.1',
     })
-    expect(
-      parsePacmanOwner(
-        '/usr/bin/linux-wallpaperengine is owned by linux-wallpaperengine-git r1520.a76a18a-1\n',
-      ),
-    ).toEqual({ package: 'linux-wallpaperengine-git', version: 'r1520.a76a18a' })
+    expect(parsePacmanOwner('/usr/bin/Lovely is owned by lovely-git r1520.a76a18a-1\n')).toEqual({
+      package: 'lovely-git',
+      version: 'r1520.a76a18a',
+    })
     expect(parsePacmanOwner('1:2.3-4')).toBeUndefined()
   })
 })
@@ -963,9 +949,9 @@ describe('parseNixStorePath', () => {
     ).toEqual({ package: 'swaybg', version: '1.2.1' })
     expect(
       parseNixStorePath(
-        '/nix/store/0123456789abcdfghijklmnpqrsvwxyz-linux-wallpaperengine-0-unstable-2026-10-28/bin/linux-wallpaperengine',
+        '/nix/store/0123456789abcdfghijklmnpqrsvwxyz-lovely-0-unstable-2026-10-28/bin/lovely',
       ),
-    ).toEqual({ package: 'linux-wallpaperengine', version: '0-unstable-2026-10-28' })
+    ).toEqual({ package: 'lovely', version: '0-unstable-2026-10-28' })
     expect(
       parseNixStorePath('/nix/store/0123456789abcdfghijklmnpqrsvwxyz-my-tool/bin/my-tool'),
     ).toEqual({ package: 'my-tool' })
@@ -976,13 +962,13 @@ describe('parseNixStorePath', () => {
 describe('programFacts', () => {
   it('joins where it came from with what the help run said', () => {
     const origin = {
-      source: { kind: 'aur', package: 'linux-wallpaperengine-git' } as const,
+      source: { kind: 'aur', package: 'lovely-git' } as const,
       version: 'r1400.abc',
     }
     expect(programFacts(PACKAGED_ENGINE, ran(OLD_ENGINE_HELP), origin)).toEqual({
       ...origin,
       unusable: expect.stringContaining('has no --disable-particles'),
-      accepts: ['--headless', '--frame-stream', '--properties-file'],
+      accepts: ENGINE_ACCEPTS,
     })
     expect(
       programFacts(PACKAGED_ENGINE, ran('', { code: null, signal: 'SIGSEGV' }), {
@@ -1022,7 +1008,7 @@ describe('isNixEnvProfile', () => {
 // ── Releases ────────────────────────────────────────────────────────────────
 
 const USER_DATA = '/home/u/.config/linux-wallpaper-engine'
-const ENGINE_BIN = `${USER_DATA}/backends/linux-wallpaperengine/current`
+const ENGINE_BIN = `${USER_DATA}/backends/lovely/current`
 
 describe('the release route', () => {
   it('downloads the release on any x86_64 distribution, whatever is on PATH or installed', () => {
@@ -1030,7 +1016,7 @@ describe('the release route', () => {
       route: {
         method: 'release',
         tool: 'github',
-        package: 'jagrat7/wallpaperengine',
+        package: 'jagrat7/lovely',
         elevated: false,
       },
     }
@@ -1043,8 +1029,8 @@ describe('the release route', () => {
       pickInstallRoute(
         FORK_ENGINE,
         facts(OMARCHY, ['pacman'], false, {
-          ...program({ kind: 'aur', package: 'linux-wallpaperengine-git' }),
-          installedPackages: ['linux-wallpaperengine-git'],
+          ...program({ kind: 'aur', package: 'lovely-git' }),
+          installedPackages: ['lovely-git'],
         }),
       ),
     ).toEqual(release)
@@ -1054,11 +1040,11 @@ describe('the release route', () => {
   it('has none on NixOS or another architecture', () => {
     expect(pickInstallRoute(FORK_ENGINE, facts('ID=nixos\n', ['nix']))).toEqual({
       unsupported:
-        'The linux-wallpaperengine build the app downloads does not run on NixOS. Install the wallpaperx Nix package, which brings linux-wallpaperengine.',
+        'The Lovely build the app downloads does not run on NixOS. Install the wallpaperx Nix package, which brings Lovely.',
     })
     expect(
       pickInstallRoute(FORK_ENGINE, facts(OMARCHY, ['pacman'], false, { arch: 'arm64' })),
-    ).toEqual({ unsupported: 'linux-wallpaperengine is built for x86_64 only.' })
+    ).toEqual({ unsupported: 'Lovely is built for x86_64 only.' })
   })
 })
 
@@ -1090,32 +1076,26 @@ describe('releaseSource', () => {
   const folder = releaseFolder(USER_DATA, FORK_ENGINE)
 
   it('names a file under a downloaded build by its repository and tag', () => {
-    expect(releaseSource(`${folder}/v1.2.0/linux-wallpaperengine`, USER_DATA, FORK_ENGINE)).toEqual(
-      {
-        source: { kind: 'release', package: 'jagrat7/wallpaperengine' },
-        version: '1.2.0',
-      },
-    )
-    expect(
-      releaseSource(`${folder}/nightly/linux-wallpaperengine`, USER_DATA, FORK_ENGINE),
-    ).toMatchObject({
+    expect(releaseSource(`${folder}/v1.2.0/lovely`, USER_DATA, FORK_ENGINE)).toEqual({
+      source: { kind: 'release', package: 'jagrat7/lovely' },
+      version: '1.2.0',
+    })
+    expect(releaseSource(`${folder}/nightly/lovely`, USER_DATA, FORK_ENGINE)).toMatchObject({
       version: 'nightly',
     })
   })
 
   it('says nothing about any other file, or a backend without a release', () => {
     for (const file of [
-      '/usr/bin/linux-wallpaperengine',
-      `${folder}/linux-wallpaperengine`,
+      '/usr/bin/lovely',
+      `${folder}/lovely`,
       folder,
-      `${USER_DATA}/backends/other/v1/linux-wallpaperengine`,
-      `${folder}/../../x/v1/linux-wallpaperengine`,
+      `${USER_DATA}/backends/other/v1/lovely`,
+      `${folder}/../../x/v1/lovely`,
     ]) {
       expect(releaseSource(file, USER_DATA, FORK_ENGINE)).toBeUndefined()
     }
-    expect(
-      releaseSource(`${folder}/v1/linux-wallpaperengine`, USER_DATA, PACKAGED_ENGINE),
-    ).toBeUndefined()
+    expect(releaseSource(`${folder}/v1/lovely`, USER_DATA, PACKAGED_ENGINE)).toBeUndefined()
   })
 })
 
@@ -1127,7 +1107,7 @@ const asset = (name: string, size?: number) => ({
 })
 
 describe('pickReleaseBuild', () => {
-  const NAME = 'linux-wallpaperengine-1.2.0-linux-x86_64.tar.gz'
+  const NAME = 'lovely-1.2.0-linux-x86_64.tar.gz'
 
   it('finds the x86_64 archive and its checksum among the assets', () => {
     expect(
@@ -1145,7 +1125,7 @@ describe('pickReleaseBuild', () => {
   })
 
   it('refuses an answer it cannot read, a tag that is not a plain name, and a release without both files', () => {
-    const where = 'the latest jagrat7/wallpaperengine release'
+    const where = 'the latest jagrat7/lovely release'
     for (const answer of [null, 'x', {}, { tag_name: 'v1', assets: 'none' }, { assets: [] }]) {
       expect(pickReleaseBuild(FORK_ENGINE, answer)).toEqual({
         error: `GitHub's answer about ${where} could not be read.`,
@@ -1159,10 +1139,7 @@ describe('pickReleaseBuild', () => {
     expect(
       pickReleaseBuild(FORK_ENGINE, {
         tag_name: 'v1.2.0',
-        assets: [
-          asset(`${NAME}.sha256`),
-          asset('linux-wallpaperengine-1.2.0-linux-aarch64.tar.gz'),
-        ],
+        assets: [asset(`${NAME}.sha256`), asset('lovely-1.2.0-linux-aarch64.tar.gz')],
       }),
     ).toEqual({
       error: `${where} (v1.2.0) has no build for x86_64 Linux.`,
@@ -1173,7 +1150,7 @@ describe('pickReleaseBuild', () => {
   })
 
   it('refuses a release older than the one the app ships with', () => {
-    const OLD_NAME = 'linux-wallpaperengine-1.1.0-linux-x86_64.tar.gz'
+    const OLD_NAME = 'lovely-1.1.0-linux-x86_64.tar.gz'
     expect(
       pickReleaseBuild(FORK_ENGINE, {
         tag_name: 'v1.1.0',
@@ -1181,7 +1158,7 @@ describe('pickReleaseBuild', () => {
       }),
     ).toEqual({
       error:
-        'The latest jagrat7/wallpaperengine release is 1.1.0, older than the 1.2.0 this version of the app needs.',
+        'The latest jagrat7/lovely release is 1.1.0, older than the 1.2.0 this version of the app needs.',
     })
   })
 })

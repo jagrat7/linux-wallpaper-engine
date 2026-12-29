@@ -39,10 +39,15 @@ export const WallpaperRpcs = RpcGroup.make(
     payload: WallpaperId,
     success: contract<WallpaperOverrides>(),
   }),
-  // A wallpaper's customizable properties, read from its project.json
+  // A wallpaper's customizable properties, read from its project.json, in the system's language
   Rpc.make('wallpaper.listProperties', {
     payload: WallpaperPath,
     success: contract<WallpaperProperty[]>(),
+  }),
+  // A PNG of the icon of what a user's shortcut opens; null without one
+  Rpc.make('wallpaper.getShortcutIcon', {
+    payload: { path: Schema.String },
+    success: Schema.NullOr(Schema.String),
   }),
   // Show the wallpaper in folder `backgroundId` on one screen, or on every screen when left out.
   // It plays with the settings and its own overrides as they are when it starts

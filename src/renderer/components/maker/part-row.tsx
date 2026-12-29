@@ -1,9 +1,10 @@
 import type { KeyboardEvent, ReactNode } from 'react'
+import { PencilOff } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
-/** Row actions stay faint until the row is pointed at, focused or picked. */
+/** Row actions yield their space to the label until the row is pointed at, focused or picked. */
 export const REVEAL =
-  'opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 group-data-selected:opacity-100'
+  'max-w-0 overflow-hidden opacity-0 group-focus-within:max-w-7 group-focus-within:opacity-100 group-hover:max-w-7 group-hover:opacity-100 group-data-selected:max-w-7 group-data-selected:opacity-100'
 
 interface PartRowProps {
   /** Names the row in `data-part`, so focus can move to it. */
@@ -15,6 +16,8 @@ interface PartRowProps {
   selected: boolean
   /** Crossed out, for something hidden. */
   dimmed?: boolean
+  /** What can't be edited of it; marks the row, and shows on hover. */
+  limits?: readonly string[]
   onSelect: () => void
   onKeyDown?: (event: KeyboardEvent<HTMLButtonElement>) => void
   /** Why the row can't be picked, when it can't; shown on hover. */
@@ -34,6 +37,7 @@ export function PartRow({
   tag,
   selected,
   dimmed,
+  limits,
   onSelect,
   onKeyDown,
   unavailable,
@@ -57,7 +61,7 @@ export function PartRow({
         onKeyDown={onKeyDown}
         aria-pressed={selected}
         disabled={unavailable !== undefined}
-        title={unavailable}
+        title={unavailable ?? [tag ? label + ' · ' + tag : label, ...(limits ?? [])].join('\n')}
         data-part={part}
         className="focus-visible:ring-ring/50 flex h-full min-w-0 flex-1 items-center gap-2 rounded-sm text-left text-sm outline-none focus-visible:ring-2 disabled:opacity-50"
       >
@@ -67,13 +71,19 @@ export function PartRow({
         >
           {label}
         </span>
+        {limits && (
+          <PencilOff
+            className="text-muted-foreground size-3 shrink-0"
+            aria-label="Partly editable"
+          />
+        )}
         {tag && (
-          <span className="text-muted-foreground ml-auto shrink-0 truncate pr-1 text-[11px]">
+          <span className="text-muted-foreground ml-auto max-w-[45%] shrink-0 truncate pr-1 text-[11px]">
             {tag}
           </span>
         )}
       </button>
-      {actions}
+      {actions && <div className="flex shrink-0 items-center">{actions}</div>}
     </div>
   )
 }

@@ -28,7 +28,7 @@ export const isPlaybackInvalidationKey = (key: string): key is PlaybackInvalidat
   (PLAYBACK_INVALIDATION_KEYS as readonly string[]).includes(key)
 
 export const BACKEND_NOT_INSTALLED_ERROR_MESSAGE =
-  'linux-wallpaperengine is not installed or is not available on PATH'
+  'Lovely is not installed or is not available on PATH'
 /** What applying an image answers in window mode: images are drawn on screens only. */
 export const IMAGE_WINDOW_MODE_MESSAGE = 'Still images cannot be shown in window mode'
 export const WALLPAPER_APPLY_FAILED_MESSAGE = 'Wallpaper failed to apply. It may not be compatible.'
@@ -248,6 +248,8 @@ export interface KindCapabilities {
   properties: boolean
   /** Can be checked by the compatibility scan. */
   compatibility: boolean
+  /** Can open in window mode's one window. */
+  windowed: boolean
 }
 
 export const KIND_CAPABILITIES: Record<WallpaperKind, KindCapabilities> = {
@@ -255,9 +257,10 @@ export const KIND_CAPABILITIES: Record<WallpaperKind, KindCapabilities> = {
     overrides: ENGINE_OVERRIDE_FIELDS.map((field) => field.key),
     properties: true,
     compatibility: true,
+    windowed: true,
   },
-  image: { overrides: ['scaling'], properties: false, compatibility: false },
-  video: { overrides: [], properties: false, compatibility: false },
+  image: { overrides: ['scaling'], properties: false, compatibility: false, windowed: false },
+  video: { overrides: [], properties: false, compatibility: false, windowed: false },
 }
 
 const SCALING_VALUES = SCALING_OPTIONS.map((o) => o.value)
@@ -289,19 +292,159 @@ export function applyOverridesToSettings(
   return merged
 }
 
-// Property types from project.json `general.properties` that get a UI control.
-// Other types (text headings, groups, scenetexture, file) are display-only or unsupported.
-export const PROPERTY_CONTROL_TYPES = ['bool', 'slider', 'combo', 'color', 'textinput'] as const
+// ── The settings a wallpaper offers (project.json `general.properties`) ─────
 
-// A customizable property exposed by a wallpaper's project.json.
-// `value` is the wallpaper's default, serialized to --set-property string form.
-export interface WallpaperProperty {
+/** Settings its user can change. */
+export const PROPERTY_CONTROL_TYPES = [
+  'bool',
+  'slider',
+  'combo',
+  'color',
+  'textinput',
+  /** A picture or video of the user's own, in place of one of the scene's. */
+  'scenetexture',
+  /** What a click in the scene opens. Only the user says what that is. */
+  'usershortcut',
+  // Web wallpapers only
+  'file',
+  'directory',
+] as const
+
+/** Entries that only lay out the list of settings. */
+export const PROPERTY_LAYOUT_TYPES = [
+  /** A heading that folds everything up to the next `group` or `groupend` away. */
+  'group',
+  'groupend',
+  'title',
+  'text',
+  'image',
+  'divider',
+] as const
+
+/** The colored boxes a text can be in. */
+export const PROPERTY_ALERTS = ['success', 'info', 'warning', 'danger'] as const
+
+/** Wallpaper Engine's divider styles, and what each takes besides. */
+export const PROPERTY_DIVIDERS = [
+  { value: 'fade', label: 'Fade' },
+  { value: 'groove', label: 'Groove' },
+  { value: 'notch', label: 'Notched diamond' },
+  { value: 'dots', label: 'Dots' },
+  { value: 'hatch', label: 'Hatch' },
+  { value: 'flow', label: 'Scrolling spectrum' },
+  { value: 'longhue', label: 'Long spectrum' },
+  { value: 'shimmer', label: 'Shimmer', takes: 'color' },
+  { value: 'pulse', label: 'Breathing glow', takes: 'color' },
+  { value: 'phase', label: 'Phase', takes: 'color' },
+  { value: 'harmonicdrift', label: 'Harmonic drift', takes: 'color' },
+  { value: 'counter', label: 'Counter', takes: 'color' },
+  { value: 'ants', label: 'Marching ants' },
+  { value: 'sonar', label: 'Sonar pulse' },
+  { value: 'stream', label: 'Ticker stream' },
+  { value: 'wave', label: 'Sine wave', takes: 'hue', hue: 0.5516 },
+  { value: 'warp', label: 'Hyperspace', takes: 'hue', hue: 0.5667 },
+  { value: 'blendshift', label: 'Blend shift', takes: 'hue', hue: 0.5221 },
+  { value: 'multiply', label: 'Bands', takes: 'hue', hue: 0.5221 },
+  { value: 'clusterslide', label: 'Cluster slide', takes: 'hue', hue: 0.9175 },
+  { value: 'ripple', label: 'Ripple', takes: 'hue', hue: 0.4833 },
+  { value: 'spread', label: 'Spread', takes: 'hue', hue: 0.21 },
+] as const satisfies ReadonlyArray<{
+  value: string
+  label: string
+  takes?: 'color' | 'hue'
+  /** The hue it has until another is picked, from 0 to 1. */
+  hue?: number
+}>
+export type PropertyDividerStyle = (typeof PROPERTY_DIVIDERS)[number]['value']
+
+/** What a text, image or divider looks like. */
+export interface PropertyLook {
+  /** The colored box a text is in; plain without one. */
+  alert?: (typeof PROPERTY_ALERTS)[number]
+  divider?: PropertyDividerStyle
+  /** A divider's color in unit-range RGB, or its hue from 0 to 1, for the styles that take one. */
+  color?: string
+  hue?: number
+  /** An image's absolute path. */
+  image?: string
+  /** Stretches the image to the width of the list, in place of centering it. */
+  fit?: boolean
+  /** What a click on the image opens. */
+  url?: string
+}
+
+/** One entry in a wallpaper's settings: something to change, or part of the layout around it. */
+export interface WallpaperProperty extends PropertyLook {
   name: string
-  type: (typeof PROPERTY_CONTROL_TYPES)[number]
+  type: (typeof PROPERTY_CONTROL_TYPES)[number] | (typeof PROPERTY_LAYOUT_TYPES)[number]
+  /**
+   * Its name, or a layout entry's words, in the user's language where the wallpaper has it. It is
+   * somebody else's text: it may hold simple Markdown, and its HTML is never rendered.
+   */
   text: string
+  /** The wallpaper's default, serialized to --set-property string form. */
   value: string
   min?: number
   max?: number
   step?: number
   options?: Array<{ label: string; value: string }>
+  /** Shows the entry only while this holds, such as `clock.value == true`. */
+  condition?: string
+  /** What a `file` or `directory` holds. */
+  fileType?: 'image' | 'video'
 }
+
+/** What a user's shortcut opens. Its property's value is this as JSON. */
+export const UserShortcut = Schema.Struct({
+  type: Schema.Literals(['file', 'directory', 'web', 'cmd']),
+  /** The path, address or command line. */
+  path: Schema.NonEmptyString,
+  /** Passed to the program in `path`. */
+  arguments: Schema.optionalKey(Schema.String),
+  /** A PNG a scene can show for it. */
+  icon: Schema.optionalKey(Schema.String),
+})
+export type UserShortcut = typeof UserShortcut.Type
+
+/** The languages Wallpaper Engine has, by the codes its translations are filed under. */
+export const WALLPAPER_LANGUAGES = [
+  { value: 'en-us', label: 'English' },
+  { value: 'ar-sa', label: 'العربية' },
+  { value: 'be-by', label: 'Беларуская' },
+  { value: 'bg-bg', label: 'Български' },
+  { value: 'cs-cz', label: 'Čeština' },
+  { value: 'da-dk', label: 'Dansk' },
+  { value: 'de-de', label: 'Deutsch' },
+  { value: 'el-gr', label: 'Ελληνικά' },
+  { value: 'es-419', label: 'Español (Latinoamérica)' },
+  { value: 'es-es', label: 'Español (España)' },
+  { value: 'fa-ir', label: 'فارسی' },
+  { value: 'fi-fi', label: 'Suomi' },
+  { value: 'fil-ph', label: 'Filipino' },
+  { value: 'fr-fr', label: 'Français' },
+  { value: 'he-il', label: 'עברית' },
+  { value: 'hu-hu', label: 'Magyar' },
+  { value: 'id-id', label: 'Bahasa Indonesia' },
+  { value: 'it-it', label: 'Italiano' },
+  { value: 'ja-jp', label: '日本語' },
+  { value: 'ko-kr', label: '한국어' },
+  { value: 'lt-lt', label: 'Lietuvių' },
+  { value: 'ms-my', label: 'Bahasa Melayu' },
+  { value: 'nb-no', label: 'Norsk bokmål' },
+  { value: 'nl-nl', label: 'Nederlands' },
+  { value: 'pl-pl', label: 'Polski' },
+  { value: 'pt-br', label: 'Português (Brasil)' },
+  { value: 'pt-pt', label: 'Português (Portugal)' },
+  { value: 'ro-ro', label: 'Română' },
+  { value: 'ru-ru', label: 'Русский' },
+  { value: 'sk-sk', label: 'Slovenčina' },
+  { value: 'sl-si', label: 'Slovenščina' },
+  { value: 'sv-se', label: 'Svenska' },
+  { value: 'th-th', label: 'ไทย' },
+  { value: 'tr-tr', label: 'Türkçe' },
+  { value: 'uk-ua', label: 'Українська' },
+  { value: 'vi-vn', label: 'Tiếng Việt' },
+  { value: 'zh-chs', label: '简体中文' },
+  { value: 'zh-cht', label: '繁體中文' },
+] as const
+export type WallpaperLanguage = (typeof WALLPAPER_LANGUAGES)[number]['value']

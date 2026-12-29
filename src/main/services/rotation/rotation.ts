@@ -12,7 +12,8 @@ import {
   Semaphore,
   Stream,
 } from 'effect'
-import { followsTheme, type Rotation } from '@wallpaperx/contracts/playlist'
+import type { Rotation } from '@wallpaperx/contracts/playlist'
+import { followsTheme } from '@wallpaperx/playlist'
 import type { WallpaperKey } from '@wallpaperx/contracts/provider'
 import type { PlacementsFrom, ScreenState } from '@wallpaperx/contracts/supervisor'
 import { IMAGE_WINDOW_MODE_MESSAGE, WINDOW_SCREEN } from '@wallpaperx/contracts/wallpaper'

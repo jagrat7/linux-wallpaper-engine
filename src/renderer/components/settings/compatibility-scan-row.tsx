@@ -13,17 +13,11 @@ import {
   AlertDialogTrigger,
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
-import {
-  X,
-  ScanSearch,
-  AlertTriangle,
-  XCircle,
-  CheckCircle2,
-  HelpCircle,
-  FileText,
-} from 'lucide-react'
+import { X, ScanSearch, AlertTriangle, XCircle, CheckCircle2, HelpCircle } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { COMPATIBILITY_CONFIG, type CompatibilityStatus } from '@wallpaperx/contracts/compatibility'
+import { SettingRowArrow } from './controls/setting-row-arrow'
+import { SettingRow } from './controls/setting-row-overlay'
 import { ScanReportTable } from './scan-report-table'
 
 const STATUS_ICONS: Record<CompatibilityStatus, typeof CheckCircle2> = {
@@ -68,6 +62,8 @@ export function CompatibilityScanRow() {
     ? Math.round((progress.scanned / progress.total) * 100)
     : 0
 
+  const hasReport = !!report && report.length > 0
+
   // Group report by status
   const statusCounts = report?.reduce(
     (acc, r) => {
@@ -78,69 +74,59 @@ export function CompatibilityScanRow() {
   )
 
   return (
-    <div>
-      <div className="space-y-3 px-4 py-3">
-        {isScanning && progress?.running ? (
-          <div className="space-y-3">
-            <div className="flex items-center justify-between">
-              <div className="min-w-0 flex-1">
-                <p className="text-sm font-medium">
-                  Testing {progress.scanned}/{progress.total}
-                </p>
-                <p className="text-muted-foreground truncate text-xs">{progress.current}</p>
-              </div>
-              <Button variant="ghost" size="sm" onClick={handleAbort}>
-                <X className="mr-1 size-4" />
-                Cancel
-              </Button>
-            </div>
-            <div className="bg-secondary h-2 w-full overflow-hidden rounded-full">
-              <div
-                className="bg-primary h-full rounded-full transition-all duration-300"
-                style={{ width: `${progressPercent}%` }}
-              />
-            </div>
-          </div>
-        ) : (
+    <>
+      {isScanning && progress?.running ? (
+        <div className="space-y-2 py-2">
           <div className="flex items-center justify-between">
-            <div>
-              <p className="text-sm">Scan all wallpapers</p>
-              <p className="text-muted-foreground text-xs">
-                Test each wallpaper for compatibility issues
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-medium">
+                Testing {progress.scanned}/{progress.total}
               </p>
+              <p className="text-muted-foreground truncate text-xs">{progress.current}</p>
             </div>
-            <AlertDialog open={dialogOpen} onOpenChange={setDialogOpen}>
-              <AlertDialogTrigger asChild>
-                <Button variant="outline" size="sm" disabled={isScanning}>
-                  <ScanSearch className="mr-2 size-4" />
-                  {report && report.length > 0 ? 'Rescan' : 'Scan'}
-                </Button>
-              </AlertDialogTrigger>
-              <AlertDialogContent>
-                <AlertDialogHeader>
-                  <AlertDialogTitle>Scan Wallpaper Compatibility</AlertDialogTitle>
-                  <AlertDialogDescription>
-                    This will test each wallpaper by briefly running it in a small hidden window.
-                    Wallpapers you&apos;ve already tagged will be skipped. This may take several
-                    minutes depending on how many wallpapers you have.
-                  </AlertDialogDescription>
-                </AlertDialogHeader>
-                <AlertDialogFooter>
-                  <AlertDialogCancel>Cancel</AlertDialogCancel>
-                  <AlertDialogAction onClick={handleStartScan}>Start Scan</AlertDialogAction>
-                </AlertDialogFooter>
-              </AlertDialogContent>
-            </AlertDialog>
+            <Button variant="ghost" size="sm" onClick={handleAbort}>
+              <X className="mr-1 size-4" />
+              Cancel
+            </Button>
           </div>
-        )}
+          <div className="bg-secondary h-2 w-full overflow-hidden rounded-full">
+            <div
+              className="bg-primary h-full rounded-full transition-all duration-300"
+              style={{ width: `${progressPercent}%` }}
+            />
+          </div>
+        </div>
+      ) : (
+        <SettingRow label="Test all wallpapers">
+          <AlertDialog open={dialogOpen} onOpenChange={setDialogOpen}>
+            <AlertDialogTrigger asChild>
+              <Button variant="outline" size="sm" disabled={isScanning} className="bg-transparent">
+                <ScanSearch />
+                {hasReport ? 'Rescan' : 'Scan'}
+              </Button>
+            </AlertDialogTrigger>
+            <AlertDialogContent>
+              <AlertDialogHeader>
+                <AlertDialogTitle>Scan Wallpaper Compatibility</AlertDialogTitle>
+                <AlertDialogDescription>
+                  This will test each wallpaper by briefly running it in a small hidden window.
+                  Wallpapers you&apos;ve already tagged will be skipped. This may take several
+                  minutes depending on how many wallpapers you have.
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel>Cancel</AlertDialogCancel>
+                <AlertDialogAction onClick={handleStartScan}>Start Scan</AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
+        </SettingRow>
+      )}
 
-        {/* Scan Report Summary */}
-        {report && report.length > 0 && !isScanning && (
-          <button
-            className="bg-secondary/50 hover:bg-secondary flex w-full items-center justify-between rounded-lg px-3 py-2 text-xs transition-colors"
-            onClick={() => setReportOpen(true)}
-          >
-            <div className="flex items-center gap-3">
+      {hasReport && !isScanning && (
+        <SettingRow
+          label={
+            <span className="flex items-center gap-3 text-xs">
               {statusCounts &&
                 (['perfect', 'minor', 'major', 'broken'] as const).map((status) => {
                   const count = statusCounts[status]
@@ -155,24 +141,24 @@ export function CompatibilityScanRow() {
                   )
                 })}
               <span className="text-muted-foreground">{report.length} tested</span>
-            </div>
-            <FileText className="text-muted-foreground size-3.5" />
-          </button>
-        )}
+            </span>
+          }
+        >
+          <SettingRowArrow aria-label="Scan report" onClick={() => setReportOpen(true)} />
+        </SettingRow>
+      )}
 
-        {/* Report Dialog */}
-        <AlertDialog open={reportOpen} onOpenChange={setReportOpen}>
-          <AlertDialogContent className="max-w-lg">
-            <AlertDialogHeader>
-              <AlertDialogTitle>Scan Report</AlertDialogTitle>
-            </AlertDialogHeader>
-            <ScanReportTable entries={report ?? []} />
-            <AlertDialogFooter>
-              <AlertDialogCancel>Close</AlertDialogCancel>
-            </AlertDialogFooter>
-          </AlertDialogContent>
-        </AlertDialog>
-      </div>
-    </div>
+      <AlertDialog open={reportOpen} onOpenChange={setReportOpen}>
+        <AlertDialogContent className="max-w-lg">
+          <AlertDialogHeader>
+            <AlertDialogTitle>Scan Report</AlertDialogTitle>
+          </AlertDialogHeader>
+          <ScanReportTable entries={report ?? []} />
+          <AlertDialogFooter>
+            <AlertDialogCancel>Close</AlertDialogCancel>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
   )
 }

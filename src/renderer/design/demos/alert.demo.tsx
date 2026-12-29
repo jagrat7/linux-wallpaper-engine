@@ -22,9 +22,7 @@ export default function AlertDemo() {
       <Alert variant="warning">
         <AlertTriangle />
         <AlertTitle>Backend not installed</AlertTitle>
-        <AlertDescription>
-          Install linux-wallpaperengine to apply scene wallpapers.
-        </AlertDescription>
+        <AlertDescription>Install Lovely to apply scene wallpapers.</AlertDescription>
       </Alert>
       <Alert variant="destructive">
         <OctagonAlert />

@@ -1,6 +1,6 @@
 import { Schema } from 'effect'
 import { WallpaperKey } from './provider'
-import { THEME_SCHEMES, type SystemTheme } from './theme'
+import { THEME_SCHEMES } from './theme'
 import { EngineOverrides } from './wallpaper'
 
 // Playlist settings
@@ -54,14 +54,6 @@ export const PlaylistWhen = Schema.Struct({
 })
 export type PlaylistWhen = typeof PlaylistWhen.Type
 
-/** Whether `theme` is one of the themes `when` names; left out, it names every one. */
-export const matchesTheme = (
-  when: PlaylistWhen | undefined,
-  theme: Pick<SystemTheme, 'scheme' | 'name'>,
-): boolean =>
-  (when?.scheme === undefined || when.scheme === theme.scheme) &&
-  (when?.themes === undefined || (theme.name !== null && when.themes.includes(theme.name)))
-
 /**
  * One line of a playlist: a wallpaper, or a rule that stands for whichever
  * wallpapers it finds now. See docs/adr/0016-every-playlist-is-smart.md.
@@ -80,10 +72,6 @@ export const PlaylistItem = Schema.Union([
   }),
 ])
 export type PlaylistItem = typeof PlaylistItem.Type
-
-/** Whether what `items` stand for changes with the desktop's theme. */
-export const followsTheme = (items: readonly PlaylistItem[]): boolean =>
-  items.some((item) => item.kind === 'theme' || item.when !== undefined)
 
 /** A playlist as the editor saves it; the database gives it its id. */
 export const PlaylistDraft = Schema.Struct({

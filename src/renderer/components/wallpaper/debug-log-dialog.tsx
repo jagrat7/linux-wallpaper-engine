@@ -65,7 +65,7 @@ export function DebugLogDialog({ open, onClose, screen }: DebugLogDialogProps) {
             <Terminal className="size-5" />
             Debug Logs — {screen}
           </DialogTitle>
-          <DialogDescription>Real-time process output from linux-wallpaperengine</DialogDescription>
+          <DialogDescription>Real-time process output from Lovely</DialogDescription>
         </DialogHeader>
 
         {command && (

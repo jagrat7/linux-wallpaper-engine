@@ -1,22 +1,45 @@
 import { useRef, useState } from 'react'
-import { useAtomRefresh, useAtomValue } from '@effect/atom-react'
+import { useAtomRefresh, useAtomSet, useAtomValue } from '@effect/atom-react'
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
-import { AlertCircle, ImagePlus, Loader2, RotateCcw } from 'lucide-react'
-import { MAKER_IMAGE_TYPES, type MakerProject } from '@wallpaperx/contracts/maker'
+import {
+  AlertCircle,
+  BookOpen,
+  ExternalLink,
+  FolderOpen,
+  ImagePlus,
+  Loader2,
+  Package,
+  PanelsTopLeft,
+  RotateCcw,
+} from 'lucide-react'
+import { WALLPAPER_ENGINE_APP_ID } from '@wallpaperx/contracts/app'
+import {
+  MAKER_LAYER_IMAGES,
+  MAKER_PHOTOSHOP_EXTENSIONS,
+  type MakerProject,
+} from '@wallpaperx/contracts/maker'
 import { EmptyState } from '@/components/empty-state'
 import { ErrorMessage } from '@/components/error-message'
 import { DeleteProjectDialog } from '@/components/maker/delete-project-dialog'
 import { NewProjectTile } from '@/components/maker/new-project-tile'
+import { OpenWallpaperDialog } from '@/components/maker/open-wallpaper-dialog'
+import { PhotoshopDialog } from '@/components/maker/photoshop-dialog'
 import { ProjectCard } from '@/components/maker/project-card'
+import { ProjectDialog } from '@/components/maker/project-dialog'
 import { PageHeader } from '@/components/page-header'
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { useCreateProject } from '@/hooks/use-create-project'
 import { useGlass } from '@/hooks/use-glass'
 import { useImageDrop } from '@/hooks/use-image-drop'
+import { isPhotoshop, usePhotoshop } from '@/hooks/use-photoshop'
 import { pickImage } from '@/lib/maker'
-import { call, dataOf, errorOf, isLoading, refetch, registry, rpcQuery, run } from '@/lib/rpc'
+import { dataOf, errorOf, isLoading, rpcMutation, rpcQuery } from '@/lib/rpc'
 import { cn } from '@/lib/utils'
 
 const snapshotQuery = rpcQuery('maker.snapshot')
+const openExternalAtom = rpcMutation('window.openExternal')
+const STEAM_PAGE = `https://store.steampowered.com/app/${WALLPAPER_ENGINE_APP_ID}`
 
 export const Route = createFileRoute('/create/')({
   component: CreatePage,
@@ -27,36 +50,31 @@ function CreatePage() {
   const glass = useGlass()
   const result = useAtomValue(snapshotQuery)
   const reload = useAtomRefresh(snapshotQuery)
+  const openExternal = useAtomSet(openExternalAtom)
+  const { start: createProject, creating } = useCreateProject()
   const snapshot = dataOf(result)
   const active = useAtomValue(rpcQuery('wallpaper.getActiveWallpaper'), dataOf) ?? []
-  const [creating, setCreating] = useState(false)
+  const [dialog, setDialog] = useState<'new' | MakerProject | null>(null)
+  const [opening, setOpening] = useState(false)
+  const [query, setQuery] = useState('')
   const [deleting, setDeleting] = useState<MakerProject | null>(null)
   const [error, setError] = useState<string | null>(null)
   const input = useRef<HTMLInputElement>(null)
+  const photoshop = usePhotoshop(setError)
 
   // A picture becomes a project named after its file, opened straight in the editor
   const start = async (file: File) => {
     setError(null)
+    if (isPhotoshop(file)) return photoshop.open(file)
     try {
       const picked = await pickImage(file)
-      setCreating(true)
-      const created = await run(
-        call('maker.mutate', {
-          kind: 'create',
-          title: picked.title || 'Untitled',
-          image: picked.image,
-        }),
-      )
-      if (!created.success || !created.project) {
-        setError(created.success ? 'The wallpaper could not be created' : created.error)
-        return
-      }
-      await run(refetch(registry, ['maker.snapshot']))
-      void navigate({ to: '/create/editor', search: { id: created.project.id } })
+      await createProject({
+        kind: 'create',
+        title: picked.title || 'Untitled',
+        image: picked.image,
+      })
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'The wallpaper could not be created')
-    } finally {
-      setCreating(false)
     }
   }
 
@@ -88,8 +106,49 @@ function CreatePage() {
     )
   }
 
+  // Projects live in its folder and are drawn with its files, so there is nothing to make without it
+  if (!snapshot.install) {
+    return (
+      <div className="p-6">
+        <PageHeader title="Create" />
+        <EmptyState
+          icon={Package}
+          title="Install Wallpaper Engine to make wallpapers"
+          description="Create uses its effects, and saves what you make in its folder. Install it through Steam, then come back here."
+          action={
+            <div className="flex gap-2">
+              <Button size="sm" onClick={() => openExternal({ url: STEAM_PAGE })}>
+                Open Steam page
+                <ExternalLink className="size-4" />
+              </Button>
+              <Button size="sm" variant="outline" onClick={reload}>
+                <RotateCcw className="size-4" />
+                Check again
+              </Button>
+            </div>
+          }
+        />
+      </div>
+    )
+  }
+
   const projects = snapshot.projects.toSorted((a, b) => b.updatedAt - a.updatedAt)
+  const results = projects.filter(({ document }) =>
+    document.title.toLowerCase().includes(query.trim().toLowerCase()),
+  )
   const onDesktop = new Set(active.map((entry) => entry.wallpaper.backgroundId))
+  const existing = (
+    <Button size="sm" variant="outline" onClick={() => setOpening(true)}>
+      <FolderOpen />
+      Open a wallpaper
+    </Button>
+  )
+  const template = (
+    <Button size="sm" variant="outline" onClick={() => setDialog('new')}>
+      <PanelsTopLeft />
+      New from template
+    </Button>
+  )
 
   return (
     <div
@@ -99,7 +158,41 @@ function CreatePage() {
         dragging && 'bg-primary/5 ring-primary/40 rounded-xl ring-2 ring-inset',
       )}
     >
-      <PageHeader title="Create" />
+      <PageHeader
+        title="Create"
+        action={
+          <div className="flex items-center gap-2">
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() =>
+                openExternal({
+                  url: 'https://docs.wallpaperengine.io/en/scene/first/gettingstarted.html',
+                })
+              }
+            >
+              <BookOpen />
+              Designer documentation
+            </Button>
+            {projects.length > 0 && existing}
+            {projects.length > 0 && template}
+          </div>
+        }
+      >
+        {projects.length > 0 && (
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="text-sm font-medium">Recent projects</h2>
+            <Input
+              type="search"
+              aria-label="Search projects"
+              placeholder="Search projects"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              className="h-8 max-w-60"
+            />
+          </div>
+        )}
+      </PageHeader>
 
       <ErrorMessage message={error} setMessage={setError} className="bg-destructive/10 mb-4" />
 
@@ -107,24 +200,34 @@ function CreatePage() {
         <EmptyState
           icon={ImagePlus}
           title="Make your own wallpaper"
-          description="Start from a picture, then layer on effects, text and particles. Drop one here or choose it."
+          description="Drop a picture here or start with an empty scene. Add effects, text and particles in the editor."
           action={
-            <Button size="sm" onClick={choose}>
-              <ImagePlus className="size-4" />
-              Choose a picture
-            </Button>
+            <div className="flex gap-2">
+              <Button size="sm" onClick={choose}>
+                <ImagePlus className="size-4" />
+                Choose a picture
+              </Button>
+              {template}
+              {existing}
+            </div>
           }
         />
       ) : (
         <div className="grid grid-cols-[repeat(auto-fill,minmax(15rem,1fr))] gap-4">
-          <NewProjectTile creating={creating} dragging={dragging} onClick={choose} />
-          {projects.map((project) => (
+          {!query.trim() && (
+            <NewProjectTile creating={creating} dragging={dragging} onClick={choose} />
+          )}
+          {query.trim() && !results.length && (
+            <p className="text-muted-foreground text-sm">No matching projects</p>
+          )}
+          {results.map((project) => (
             <ProjectCard
               key={project.id}
               project={project}
               onDesktop={onDesktop.has(project.path)}
               glassClassName={glass}
               onOpen={() => void navigate({ to: '/create/editor', search: { id: project.id } })}
+              onCopy={() => setDialog(project)}
               onDelete={() => setDeleting(project)}
             />
           ))}
@@ -134,7 +237,7 @@ function CreatePage() {
       <input
         ref={input}
         type="file"
-        accept={MAKER_IMAGE_TYPES.join(',')}
+        accept={[...MAKER_LAYER_IMAGES, ...MAKER_PHOTOSHOP_EXTENSIONS].join(',')}
         className="hidden"
         onChange={(event) => {
           const file = event.target.files?.[0]
@@ -142,6 +245,28 @@ function CreatePage() {
           event.target.value = ''
         }}
       />
+      <PhotoshopDialog
+        photoshop={photoshop}
+        onPick={(path, as, title) =>
+          void createProject({
+            kind: 'create',
+            title: title || 'Untitled',
+            photoshop: path,
+            as,
+          }).catch((reason: unknown) =>
+            setError(
+              reason instanceof Error ? reason.message : 'The wallpaper could not be created',
+            ),
+          )
+        }
+      />
+      {dialog && (
+        <ProjectDialog
+          operation={dialog === 'new' ? { kind: 'new' } : { kind: 'copy', project: dialog }}
+          onClose={() => setDialog(null)}
+        />
+      )}
+      {opening && <OpenWallpaperDialog onClose={() => setOpening(false)} />}
       <DeleteProjectDialog project={deleting} onClose={() => setDeleting(null)} />
     </div>
   )

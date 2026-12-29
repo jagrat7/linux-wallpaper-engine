@@ -15,14 +15,14 @@ import { params, timeout, wallpaperOverrides } from '#test/helpers/arbitraries'
 import { BACKEND_HELP, waitFor } from '#test/helpers/fake-commands'
 import { createTestEnv } from '#test/helpers/test-env'
 import { WallpaperRpcs } from '../../../../shared/rpc/wallpaper'
-import { inProcessCaller } from '../../../rpc/client'
+import { inProcessCaller } from '#test/helpers/rpc'
 import { WallpaperHandlers } from '../../../rpc/routes/wallpaper'
 import { CompatibilityService } from '../../compatibility'
 import { SettingsService } from '../../settings'
 import { SupervisorService } from '../../supervisor/supervisor'
 import { RendererService } from '../renderer'
 
-// The command lines the Wallpaper Engine renderer builds for linux-wallpaperengine,
+// The command lines the Wallpaper Engine renderer builds for Lovely,
 // read from the fake backend's argv, for generated settings and saved overrides,
 // which it reads each time it starts.
 
@@ -123,7 +123,7 @@ it(
   'starts the backend with the command line the settings and saved overrides give',
   async () => {
     const rendererService = app.service(RendererService)
-    const wallpaperEngineRenderer = rendererService.renderers['linux-wallpaperengine']
+    const wallpaperEngineRenderer = rendererService.renderers['lovely']
     const { debugLog } = rendererService
     const settingsService = app.service(SettingsService)
 
@@ -169,7 +169,7 @@ it(
           const live = await waitFor(env.liveBackends, (backends) => backends.length > 0)
           expect(live.map((backend) => backend.args)).toEqual([args])
           expect(debugLog.read(screens[0])?.command).toBe(
-            debugMode ? `linux-wallpaperengine ${args.join(' ')}` : undefined,
+            debugMode ? `lovely ${args.join(' ')}` : undefined,
           )
 
           debugLog.clear(screens[0])
@@ -185,7 +185,7 @@ it(
 )
 
 it('reports a backend that dies at once, and records the wallpaper as broken', async () => {
-  const wallpaperEngineRenderer = app.service(RendererService).renderers['linux-wallpaperengine']
+  const wallpaperEngineRenderer = app.service(RendererService).renderers['lovely']
   const compatibilityService = app.service(CompatibilityService)
 
   const started = await startResult(
@@ -212,7 +212,7 @@ it('reports a backend that dies at once, and records the wallpaper as broken', a
 // keeps the screen for when it is updated
 
 const SCREEN = env.screen('DP-1')
-const BACKEND_FILE = path.join(env.bin.binDir, 'linux-wallpaperengine')
+const BACKEND_FILE = path.join(env.bin.binDir, 'lovely')
 // The fake backend as the test machine writes it, with the real help
 const CURRENT = fs.readFileSync(BACKEND_FILE, 'utf8')
 const FLAGS = WALLPAPER_ENGINE_BACKEND.requires?.flags ?? []
@@ -249,7 +249,7 @@ const savedScreens = () =>
 const backendsOn = (screen: string) =>
   env.liveBackends().filter(({ args }) => args[args.indexOf('--screen-root') + 1] === screen)
 
-describe('a version of linux-wallpaperengine the app cannot drive (JAG-269)', () => {
+describe('a version of Lovely the app cannot drive (JAG-269)', () => {
   it(
     'is refused at start with the flags it lacks, and the screen comes back once it is updated',
     async () => {
@@ -280,7 +280,7 @@ describe('a version of linux-wallpaperengine the app cannot drive (JAG-269)', ()
           if (missing.length === 0) {
             expect(restarted).toEqual({ shown: [SCREEN], failed: [], pauseFailed: [] })
           } else {
-            const message = `This version of linux-wallpaperengine cannot be used: \`linux-wallpaperengine\` has no ${missing.join(', ')}. linux-wallpaperengine ${WALLPAPER_ENGINE_BACKEND.requires?.since} or later from jagrat7/wallpaperengine is needed.`
+            const message = `This version of Lovely cannot be used: \`lovely\` has no ${missing.join(', ')}. Lovely ${WALLPAPER_ENGINE_BACKEND.requires?.since} or later from jagrat7/lovely is needed.`
             expect(restarted).toEqual({
               shown: [],
               failed: [{ screens: [SCREEN], reason: 'unusable-backend', message }],
