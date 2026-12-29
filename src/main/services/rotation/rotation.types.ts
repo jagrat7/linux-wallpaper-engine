@@ -20,11 +20,11 @@ export type RotationCommand =
   | { kind: 'next' | 'previous' | 'pause' | 'resume' | 'stop'; screens?: string[] }
   /**
    * Playlist `playlistId` was saved or deleted, or its rules stand for other
-   * wallpapers now. Each of its rotations takes the new play order and keeps the
+   * wallpapers now; without one, every playlist playing, as when the user's city changed. Each of its rotations takes the new play order and keeps the
    * item it shows, or switches now when that item is gone from it. Ends them when
    * the playlist is gone or empty. While its rules find nothing, each keeps its item.
    */
-  | { kind: 'reload'; playlistId: string }
+  | { kind: 'reload'; playlistId?: string }
   /**
    * Start every screen again, as the supervisor's `restart`, with each rotating
    * screen on its item. The first one, at launch, picks each rotation up from its

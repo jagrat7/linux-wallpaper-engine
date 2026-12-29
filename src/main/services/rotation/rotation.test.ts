@@ -1301,10 +1301,7 @@ describe('a day and night playlist', () => {
   const half = async () => (await real.playlist('playlist.active', undefined))[0]?.half
 
   it('saves both lists, and refuses a night wallpaper the library does not know', async () => {
-    const saved = split([0, 1], [1, 2], {
-      source: 'sun',
-      location: { latitude: 1, longitude: 2, city: 'Here' },
-    })
+    const saved = split([0, 1], [1, 2], { source: 'sun' })
     const { id } = await play(saved)
     expect(await real.playlist('playlist.get', { id })).toMatchObject(saved)
     const unknown = { ...saved, name: 'Other' }
@@ -1345,13 +1342,18 @@ describe('a day and night playlist', () => {
     await shows({ [A]: 1 })
   })
 
-  it('follows the sun over the place it is given', async () => {
-    const location = { latitude: 0, longitude: 0, city: 'Null Island' }
-    const sun = { ...DEFAULT_DAY_NIGHT, source: 'sun', location } as const
-    const sunset = nextChange(sun, location, START) ?? 0
+  it("follows the sun over the user's city, and takes up another one while it plays", async () => {
+    const city = { latitude: 0, longitude: 0, city: 'Null Island' }
+    await real.settings('settings.update', { city })
+    const sun = { ...DEFAULT_DAY_NIGHT, source: 'sun' } as const
+    const sunset = nextChange(sun, city, START) ?? 0
     await play({ ...split([0], [3], sun) })
     await after((sunset - START) / MINUTE - 1, 0)
     await after(1, 3)
+    // A quarter of the way round to the west the sun is still up
+    await settledRows(waiting)
+    await real.settings('settings.update', { city: { ...city, longitude: -90, city: 'West' } })
+    await shows({ [A]: 0 })
   })
 
   it('follows the desktop between a light and a dark theme', async () => {

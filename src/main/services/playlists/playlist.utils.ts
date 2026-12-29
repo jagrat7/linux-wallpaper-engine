@@ -3,6 +3,7 @@ import * as path from 'node:path'
 import { glob } from 'glob'
 import { Clock, Effect } from 'effect'
 import { STEAM_ROOT_PATHS } from '@wallpaperx/contracts/app'
+import type { AppSettings } from '@wallpaperx/contracts/app'
 import type { DayNight, PlaylistHalf, PlaylistItem } from '@wallpaperx/contracts/playlist'
 import { matchesTheme } from '@wallpaperx/playlist'
 import { halfAt } from '@wallpaperx/playlist/day-night'
@@ -90,9 +91,13 @@ export const resolveItems = (
 }
 
 /** The list of a split playlist whose turn it is, by the desktop's theme or by the clock. */
-export const turnOf = (dayNight: DayNight, scheme: ThemeScheme): Effect.Effect<PlaylistHalf> =>
+export const turnOf = (
+  dayNight: DayNight,
+  scheme: ThemeScheme,
+  city: AppSettings['city'],
+): Effect.Effect<PlaylistHalf> =>
   dayNight.source === 'theme'
     ? Effect.succeed(scheme === 'dark' ? 'night' : 'day')
-    : Effect.zipWith(sunPlace(dayNight), Clock.currentTimeMillis, (place, now) =>
+    : Effect.zipWith(sunPlace(dayNight, city), Clock.currentTimeMillis, (place, now) =>
         halfAt(dayNight, place, now),
       )

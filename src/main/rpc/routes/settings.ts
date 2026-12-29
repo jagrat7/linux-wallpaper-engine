@@ -53,6 +53,8 @@ export const SettingsHandlers = SettingsRpcs.toLayer(
           // Only the screens showing images change renderer; Wallpaper Engine screens are left alone
           yield* Effect.orDie(supervisor.dispatch({ kind: 'restart', kinds: ['image'] }))
         }
+        // The sun rises at another time there, which can make it the other list's turn
+        if (input.city !== undefined) yield* rotation.dispatch({ kind: 'reload' })
         // The catalog's renderers say which one draws, so the UI reads them again
         if (input.imageRenderer !== undefined) invalidation.emit('wallpaper.getWallpapers')
 

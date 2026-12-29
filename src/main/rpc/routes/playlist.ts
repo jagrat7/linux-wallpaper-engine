@@ -11,7 +11,7 @@ import { ProviderService } from '../../services/providers/provider'
 import { RotationService } from '../../services/rotation/rotation'
 import { SupervisorService } from '../../services/supervisor/supervisor'
 import { resolveAssetPath } from '../../utils/assets'
-import { searchPlaces } from '../../utils/places'
+import { locate, searchPlaces } from '../../utils/places'
 
 type RotationAnswer = Effect.Success<ReturnType<RotationService['Service']['dispatch']>>
 type RotationFailure = RotationAnswer['failed'][number]
@@ -156,6 +156,7 @@ export const PlaylistHandlers = PlaylistRpcs.toLayer(
       'playlist.active': () => activePlaylists,
       'playlist.places': ({ search }) =>
         Effect.promise(() => searchPlaces(search, resolveAssetPath('cities.tsv'))),
+      'playlist.locate': () => Effect.promise(() => locate()),
     }
   }),
 )

@@ -66,4 +66,7 @@ export const PlaylistRpcs = RpcGroup.make(
     payload: { search: Schema.String },
     success: contract<Place[]>(),
   }),
+  // Looks up the city of this machine's internet address online, so only once the user allows
+  // it; null when it cannot be found
+  Rpc.make('playlist.locate', { success: contract<Place | null>() }),
 )

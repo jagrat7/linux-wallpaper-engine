@@ -92,7 +92,7 @@ export const GeoPoint = Schema.Struct({
 })
 export type GeoPoint = typeof GeoPoint.Type
 
-/** A city to follow the sun over. */
+/** A city, to follow the sun over. */
 export const Place = Schema.Struct({
   ...GeoPoint.fields,
   /** Such as `Springfield`. */
@@ -112,8 +112,6 @@ export const DayNight = Schema.Struct({
   sunrise: MinuteOfDay,
   /** When the night starts. */
   sunset: MinuteOfDay,
-  /** Where the sun is followed; the city of the system's timezone when left out. */
-  location: Schema.optionalKey(Place),
   /** The night's items in play order; the playlist's own `items` are the day's. */
   items: Schema.mutable(Schema.Array(PlaylistItem)),
 })

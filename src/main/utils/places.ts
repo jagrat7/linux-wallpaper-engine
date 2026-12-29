@@ -1,11 +1,23 @@
 import * as fs from 'node:fs/promises'
-import type { Place } from '@wallpaperx/contracts/playlist'
+import { Schema } from 'effect'
+import { Place } from '@wallpaperx/contracts/playlist'
 import { timezonePlace } from './timezone'
 
-// The cities a user can pick for sunrise and sunset, from a list the app ships (scripts/cities.ts),
-// so nothing is looked up online.
+// Where the user is, for sunrise and sunset: a city they type, from a list the app ships
+// (scripts/cities.ts), or the one their internet address is in, looked up when they allow it.
 
 const MOST_SHOWN = 8
+/** Answers with the city of the address that asks. No key, and it keeps no log of who did. */
+const LOCATE_URL = 'https://get.geojs.io/v1/ip/geo.json'
+const LOCATE_TIMEOUT_MS = 8_000
+
+const Located = Schema.Struct({
+  city: Schema.NonEmptyString,
+  region: Schema.optional(Schema.String),
+  country: Schema.optional(Schema.String),
+  latitude: Schema.NumberFromString,
+  longitude: Schema.NumberFromString,
+})
 
 /** Text as cities are found by: lower case, without accents, and only spaces between words. */
 export const foldText = (text: string): string =>
@@ -51,4 +63,23 @@ export async function searchPlaces(search: string, file: string): Promise<Place[
   if (search.trim()) return findPlaces(search, await fs.readFile(file, 'utf8'))
   const home = await timezonePlace()
   return home ? [home] : []
+}
+
+/** The city of this machine's internet address, which `url` is asked for; null when it is not known. */
+export async function locate(url = LOCATE_URL): Promise<Place | null> {
+  try {
+    const answer = await fetch(url, { signal: AbortSignal.timeout(LOCATE_TIMEOUT_MS) })
+    const { city, region, country, latitude, longitude } = Schema.decodeUnknownSync(Located)(
+      await answer.json(),
+    )
+    const area = [region === city ? undefined : region, country].filter(Boolean).join(', ')
+    return Schema.decodeUnknownSync(Place)({
+      city,
+      ...(area && { area }),
+      latitude: Math.round(latitude * 100) / 100,
+      longitude: Math.round(longitude * 100) / 100,
+    })
+  } catch {
+    return null
+  }
 }

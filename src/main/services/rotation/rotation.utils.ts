@@ -5,6 +5,7 @@ import {
   type PlaylistWhen,
   type Rotation,
 } from '@wallpaperx/contracts/playlist'
+import type { AppSettings } from '@wallpaperx/contracts/app'
 import type { WallpaperKey } from '@wallpaperx/contracts/provider'
 import type { Placement, ShowResult } from '@wallpaperx/contracts/supervisor'
 import type { SystemTheme } from '@wallpaperx/contracts/theme'
@@ -251,9 +252,10 @@ export const listOf = (
 export const nextTurn = (
   { dayNight }: Pick<Playlist, 'dayNight'>,
   from: number,
+  city: AppSettings['city'],
 ): Effect.Effect<number | null> =>
   dayNight && dayNight.source !== 'theme'
-    ? Effect.map(sunPlace(dayNight), (place) => nextChange(dayNight, place, from))
+    ? Effect.map(sunPlace(dayNight, city), (place) => nextChange(dayNight, place, from))
     : Effect.succeed(null)
 
 /**

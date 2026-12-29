@@ -1,34 +1,71 @@
 import { useState } from 'react'
-import { useAtomValue } from '@effect/atom-react'
+import { useAtomSet, useAtomValue } from '@effect/atom-react'
 import { ChevronDown, MapPin } from 'lucide-react'
-import type { Place } from '@wallpaperx/contracts/playlist'
+import type { AppSettings } from '@wallpaperx/contracts/app'
 import { Button } from '@/components/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { sunTimes } from '@/lib/day-night'
-import { dataOf, rpcQuery } from '@/lib/rpc'
+import { dataOf, rpcMutation, rpcQuery } from '@/lib/rpc'
 import { CitySearch } from './city-search'
 
-/** Where the sun is followed: the timezone's city, or one picked over it. */
+const updateSettingsAtom = rpcMutation('settings.update', { invalidates: ['settings.get'] })
+const locateAtom = rpcMutation('playlist.locate')
+
+/** Where the sun is followed, for every playlist. Asks to look the city up until it is answered. */
 export function DayNightPlace({
-  picked,
   fallback,
-  onPick,
 }: {
-  picked: Place | undefined
   /** When the lists change while no place is known, in words. */
   fallback: string
-  /** Undefined goes back to the timezone's city. */
-  onPick: (place: Place | undefined) => void
 }) {
   const [now] = useState(() => Date.now())
   const [open, setOpen] = useState(false)
+  const [locating, setLocating] = useState(false)
+  const [failed, setFailed] = useState(false)
+  const settings = useAtomValue(rpcQuery('settings.get'), dataOf)
   const homes = dataOf(useAtomValue(rpcQuery('playlist.places', { search: '' })))
-  const home = homes?.[0]
-  const place = picked ?? home
-  const pick = (next: Place) => {
-    onPick(next === home ? undefined : next)
+  const updateSettings = useAtomSet(updateSettingsAtom)
+  const locate = useAtomSet(locateAtom, { mode: 'promise' })
+  if (!settings || !homes) return null
+
+  const { city } = settings
+  const place = city === null || city === 'timezone' ? homes[0] : city
+  const save = (next: AppSettings['city']) => {
+    updateSettings({ city: next })
+    setFailed(false)
     setOpen(false)
   }
+  const useLocation = async () => {
+    setLocating(true)
+    const found = await locate().catch(() => null)
+    setLocating(false)
+    if (found) return save(found)
+    setFailed(true)
+    setOpen(true)
+  }
+
+  if (city === null && !open && !failed) {
+    return (
+      <div className="w-full pt-1 pl-2">
+        <p className="text-sm">Use your location for sunrise and sunset?</p>
+        <p className="text-muted-foreground text-xs">
+          Allow looks up your city online, once, from your internet address.
+        </p>
+        <div className="mt-2 flex flex-wrap gap-1">
+          <Button size="sm" disabled={locating} onClick={() => void useLocation()}>
+            {locating ? 'Finding…' : 'Allow'}
+          </Button>
+          <Button size="sm" variant="secondary" disabled={locating} onClick={() => setOpen(true)}>
+            Type my city
+          </Button>
+          <Button size="sm" variant="ghost" disabled={locating} onClick={() => save('timezone')}>
+            Not now
+          </Button>
+        </div>
+      </div>
+    )
+  }
+
   return (
     <>
       <Popover open={open} onOpenChange={setOpen}>
@@ -45,17 +82,17 @@ export function DayNightPlace({
           </Button>
         </PopoverTrigger>
         <PopoverContent align="start" className="w-72 p-1">
-          <CitySearch home={home} onPick={pick} />
+          {failed && (
+            <p role="alert" className="text-destructive px-2 py-1.5 text-sm">
+              Could not find your location. Type your city instead.
+            </p>
+          )}
+          <CitySearch onPick={save} onLocate={() => void useLocation()} locating={locating} />
         </PopoverContent>
       </Popover>
-      {homes && (
-        <p className="text-muted-foreground w-full pl-2 text-xs">
-          {place ? sunTimes(place, now) : `Until you choose, the lists change at ${fallback}`}
-          {!picked && home && (
-            <span className="block">Guessed from your timezone. Not near you? Pick your city.</span>
-          )}
-        </p>
-      )}
+      <p className="text-muted-foreground w-full pl-2 text-xs">
+        {place ? sunTimes(place, now) : `Until you choose, the lists change at ${fallback}`}
+      </p>
     </>
   )
 }

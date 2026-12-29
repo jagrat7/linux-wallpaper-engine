@@ -401,7 +401,10 @@ export class RotationService extends Context.Service<
               const now = yield* Clock.currentTimeMillis
               const playlist = yield* playlistOf(state)
               const turned = playlist && playlist.half !== state.half
-              const turn = playlist && !turned ? yield* nextTurn(playlist, now) : null
+              const turn =
+                playlist && !turned
+                  ? yield* nextTurn(playlist, now, settings.getSetting('city'))
+                  : null
               if (!turned) yield* sleepUntil(Math.min(state.dueAt ?? 0, turn ?? Infinity))
               return { kind: 'switch', state } satisfies Step
             }
@@ -708,9 +711,8 @@ export class RotationService extends Context.Service<
           return into
         })
 
-      const reload = (playlistId: string) =>
+      const reload = (playlistId: string, into = emptyResult()) =>
         Effect.gen(function* () {
-          const into = emptyResult()
           const states = [...running.values()].filter((state) => state.playlistId === playlistId)
           if (states.length === 0) return into
           const playlist = yield* playlists.getPlaylist({ id: playlistId })
@@ -743,6 +745,13 @@ export class RotationService extends Context.Service<
           yield* announce
           return into
         })
+
+      const reloadAll = Effect.gen(function* () {
+        const into = emptyResult()
+        const playing = new Set([...running.values()].map(({ playlistId }) => playlistId))
+        yield* Effect.forEach(playing, (id) => reload(id, into), { discard: true })
+        return into
+      })
 
       // ── Restoring ────────────────────────────────────────────────────────
 
@@ -918,7 +927,7 @@ export class RotationService extends Context.Service<
           case 'stop':
             return stop(command.screens)
           case 'reload':
-            return reload(command.playlistId)
+            return command.playlistId ? reload(command.playlistId) : reloadAll
           case 'restore':
             return restore
           case 'wake':

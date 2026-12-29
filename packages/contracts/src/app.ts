@@ -7,6 +7,7 @@ import { DEFAULT_FAVORITE_DISCOVER_SECTION_IDS, type WorkshopSortBy } from './wo
 import type { AgeRating, PlaybackInvalidationKey, WallpaperFilterType } from './wallpaper'
 import type { WallpaperColor } from './color'
 import type { ImageRendererId } from './provider'
+import type { Place } from './playlist'
 
 /** A query the main process announces has changed, so the renderer reads it again. */
 export type InvalidationKey =
@@ -82,6 +83,11 @@ export interface AppSettings {
   wallpaperGridDensity: WallpaperGridDensity
   dismissedScanReminder: boolean
   dismissedUpdateVersion: string | null
+  /**
+   * Where the user is, for sunrise and sunset: found with their permission or typed in.
+   * `timezone` goes by the timezone's city instead; null has not been asked yet, and does too.
+   */
+  city: Place | 'timezone' | null
 
   // Debug
   debugMode: boolean
@@ -154,6 +160,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   wallpaperGridDensity: DEFAULT_WALLPAPER_GRID_DENSITY,
   dismissedScanReminder: false,
   dismissedUpdateVersion: null,
+  city: null,
 
   // Debug
   debugMode: false,

@@ -7,6 +7,7 @@ import type { MutationResult } from '@wallpaperx/contracts/wallpaper'
 import { followsTheme } from '@wallpaperx/playlist'
 import { fileExists } from '../../utils/host'
 import { DatabaseService } from '../database/database'
+import { SettingsService } from '../settings'
 import { SystemThemeService } from '../system-theme/system-theme'
 import {
   findAssetsDir,
@@ -88,6 +89,7 @@ export class PlaylistService extends Context.Service<
     Effect.gen(function* () {
       const database = yield* DatabaseService
       const systemTheme = yield* SystemThemeService
+      const settings = yield* SettingsService
 
       // The libraries under each set of roots, by the roots joined with NUL,
       // which no path holds. A lookup that fails is not remembered
@@ -136,7 +138,7 @@ export class PlaylistService extends Context.Service<
                 return { ...playlist, wallpapers: day, half: 'day', resting: [] } satisfies Playlist
               }
               const lists = { day, night: resolveItems(dayNight.items, theme, found) }
-              const turn = yield* turnOf(dayNight, theme.scheme)
+              const turn = yield* turnOf(dayNight, theme.scheme, settings.getSetting('city'))
               const other = turn === 'day' ? 'night' : 'day'
               // With nothing of its own to show, a list leaves its turn to the other
               const passes = !(yield* anyOnDisk(lists[turn])) && (yield* anyOnDisk(lists[other]))

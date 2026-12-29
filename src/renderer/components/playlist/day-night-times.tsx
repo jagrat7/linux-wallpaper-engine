@@ -24,7 +24,7 @@ export function DayNightTimes({ form }: Pick<PlaylistEditorReturn, 'form'>) {
   return (
     <form.Field name="dayNight">
       {(field) => {
-        const { source, sunrise, sunset, location } = field.state.value
+        const { source, sunrise, sunset } = field.state.value
         const change = (next: Partial<DayNight>) =>
           field.handleChange({ ...field.state.value, ...next })
         return (
@@ -72,12 +72,7 @@ export function DayNightTimes({ form }: Pick<PlaylistEditorReturn, 'form'>) {
               ))}
             {source === 'sun' && (
               <DayNightPlace
-                picked={location}
                 fallback={`${minutesToClock(sunrise)} and ${minutesToClock(sunset)}`}
-                onPick={(place) => {
-                  const { location: _before, ...rest } = field.state.value
-                  field.handleChange(place ? { ...rest, location: place } : rest)
-                }}
               />
             )}
             {source === 'theme' && (
