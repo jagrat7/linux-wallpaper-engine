@@ -15,7 +15,7 @@ import {
   type MakerLayer,
   type MakerPuppet,
 } from '@wallpaperx/contracts/maker'
-import { WALLPAPER_ENGINE_BACKEND } from '@wallpaperx/contracts/provider'
+import { ENGINE } from '@wallpaperx/contracts/engine'
 import { hostExecFileAsync } from '../../utils/host'
 import { makerJson } from '../../utils/maker-project'
 import { readLook } from '../../utils/maker-material'
@@ -55,21 +55,19 @@ export async function addModel(
   dir: string,
   action: ModelAction,
   assetsDir: string,
-  canAnimateModels: boolean,
   canRigPuppets = true,
 ): Promise<
   { layer: (document: MakerDocument) => MakerLayer; note?: string } | { models: string[] }
 > {
-  const found = await openSource(dir, action, canAnimateModels, canRigPuppets)
+  const found = await openSource(dir, action, canRigPuppets)
   if ('models' in found) return found
-  return { layer: await writeModel(dir, found, assetsDir, canAnimateModels), note: found.note }
+  return { layer: await writeModel(dir, found, assetsDir), note: found.note }
 }
 
 /** Opens the picked file, turning one that is not a compiled model into one. */
 async function openSource(
   dir: string,
   { path: file, model, plain = false }: ModelAction,
-  canAnimateModels: boolean,
   canRigPuppets: boolean,
 ): Promise<Source | { models: string[] }> {
   const extension = path.extname(file).toLowerCase()
@@ -93,7 +91,7 @@ async function openSource(
   }
 
   if (extension === '.obj' || extension === '.fbx') {
-    return convertScene(dir, file, name, canAnimateModels, plain)
+    return convertScene(dir, file, name, plain)
   }
 
   // Models name their files from the project folder, which holds `models` and `materials`
@@ -149,7 +147,6 @@ async function convertScene(
   dir: string,
   file: string,
   name: string,
-  canAnimateModels: boolean,
   plain: boolean,
 ): Promise<Source> {
   const folder = path.dirname(file)
@@ -171,7 +168,6 @@ async function convertScene(
     file,
     await fs.readFile(file),
     async (sibling) => (await readBeside(sibling))?.toString('utf8') ?? null,
-    canAnimateModels,
   )
   if (plain) for (const mesh of model.meshes) delete mesh.colors
   const stem = await freeAsset(dir, path.basename(file))
@@ -282,15 +278,11 @@ async function writeModel(
   dir: string,
   source: Source,
   assetsDir: string,
-  canAnimateModels: boolean,
 ): Promise<(document: MakerDocument) => MakerLayer> {
   const { name, mdl, where } = source
   const { materials, masks, puppet, bounds, drawable, clips, bones } = readMdl(mdl)
   const extent = Math.max(...[0, 1, 2].map((axis) => bounds[axis + 3] - bounds[axis]))
-  if (!drawable) {
-    if (!canAnimateModels) throw new Error('Drawing this model takes a newer Lovely')
-    await checkModel(mdl, puppet)
-  }
+  if (!drawable) await checkModel(mdl, puppet)
 
   const safe = (relative: string) =>
     !path.isAbsolute(relative) && !relative.split(/[\\/]/).includes('..')
@@ -429,10 +421,9 @@ async function writeModel(
       model,
       extent,
       bounds,
-      ...(canAnimateModels &&
-        clips.length > 0 && {
-          rig: { clips, bones, animations: firstAnimation(layer.id + 1, clips) },
-        }),
+      ...(clips.length > 0 && {
+        rig: { clips, bones, animations: firstAnimation(layer.id + 1, clips) },
+      }),
       size,
       rotation: [0, 0, 0],
       // A material another model has already keeps what was changed of it
@@ -471,13 +462,12 @@ async function checkModel(mdl: Buffer, puppet: boolean) {
   const file = path.join(folder, 'model.mdl')
   try {
     await fs.writeFile(file, mdl)
-    const { stdout } = await hostExecFileAsync(WALLPAPER_ENGINE_BACKEND.command, [
-      '--check-model',
-      file,
-    ]).catch((error: Error & { stdout?: string }) => {
-      const reason = error.stdout?.trim() || error.message
-      throw new Error(`Lovely can’t draw this model: ${reason}`, { cause: error })
-    })
+    const { stdout } = await hostExecFileAsync(ENGINE.command, ['--check-model', file]).catch(
+      (error: Error & { stdout?: string }) => {
+        const reason = error.stdout?.trim() || error.message
+        throw new Error(`Lovely can’t draw this model: ${reason}`, { cause: error })
+      },
+    )
     if (!puppet && stdout.trim() === 'puppet') {
       throw new Error('Lovely can’t draw this model as a 3D model')
     }

@@ -3,7 +3,6 @@ import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
 import {
-  GUARDED_COMMANDS,
   RUN_MARKER_VAR,
   callsOf,
   killRunProcesses,
@@ -33,7 +32,7 @@ export interface TestEnvOptions {
   desktop?: string
   /** A Wayland session, where one Lovely daemon draws every screen. An X11 one otherwise. */
   wayland?: boolean
-  /** Leave out the fake backend, as on a machine without Lovely (PATH holds no real one either). */
+  /** Leave out the fake Lovely, as on a machine it does not run on (PATH holds no real one either). */
   noBackend?: boolean
   /**
    * The path of a real Lovely to run in place of the fake one, which
@@ -85,9 +84,6 @@ const HOST_TOOLS = [
   'du',
   'file',
   'ffprobe',
-  // A backend downloaded from its release is unpacked with them
-  'tar',
-  'gzip',
   // A live preview plays from a linked copy of its project
   'cp',
 ]
@@ -112,6 +108,7 @@ const linkHostTools = (binDir: string) => {
 const ENV_KEYS = [
   'HOME',
   'PATH',
+  'WALLPAPERX_ENGINE',
   'XDG_CONFIG_HOME',
   'XDG_DATA_HOME',
   'XDG_STATE_HOME',
@@ -142,7 +139,6 @@ export const createTestEnv = (options: TestEnvOptions = {}): TestEnv => {
   linkHostTools(bin.binDir)
   const steam = createSteamLibrary(path.join(home, '.local/share/Steam'), options.wallpapers)
   if (!options.noBackend) writeFakeBackend(bin, options.realBackend)
-  for (const name of GUARDED_COMMANDS) writeStub(bin, name)
   writeFakePortal(bin)
   const screen = (name: string) => `${tag}-${name}`
   writeFakeDisplays(
@@ -156,6 +152,8 @@ export const createTestEnv = (options: TestEnvOptions = {}): TestEnv => {
   const vars: Record<string, string> = {
     HOME: home,
     PATH: bin.binDir,
+    // The packaged app runs the engine it ships with unless told otherwise
+    WALLPAPERX_ENGINE: bin.binDir,
     XDG_CONFIG_HOME: configDir,
     XDG_DATA_HOME: path.join(home, '.local/share'),
     XDG_STATE_HOME: path.join(home, '.local/state'),

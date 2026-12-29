@@ -39,7 +39,6 @@
         "@wallpaperx/maker-settings": "workspace:*",
         "@wallpaperx/maker-space": "workspace:*",
         "@wallpaperx/playlist": "workspace:*",
-        "@wallpaperx/provider-setup": "workspace:*",
         "@wallpaperx/puppet": "workspace:*",
         "@wallpaperx/wallpaper-key": "workspace:*",
         "@wallpaperx/workshop-cursor": "workspace:*",
@@ -129,13 +128,6 @@
     },
     "packages/playlist": {
       "name": "@wallpaperx/playlist",
-      "version": "0.0.0",
-      "dependencies": {
-        "@wallpaperx/contracts": "workspace:*",
-      },
-    },
-    "packages/provider-setup": {
-      "name": "@wallpaperx/provider-setup",
       "version": "0.0.0",
       "dependencies": {
         "@wallpaperx/contracts": "workspace:*",
@@ -944,8 +936,6 @@
     "@wallpaperx/maker-space": ["@wallpaperx/maker-space@workspace:packages/maker-space"],
 
     "@wallpaperx/playlist": ["@wallpaperx/playlist@workspace:packages/playlist"],
-
-    "@wallpaperx/provider-setup": ["@wallpaperx/provider-setup@workspace:packages/provider-setup"],
 
     "@wallpaperx/puppet": ["@wallpaperx/puppet@workspace:packages/puppet"],
 

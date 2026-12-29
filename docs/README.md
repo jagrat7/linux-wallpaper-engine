@@ -23,7 +23,7 @@ This app aims to be a fully functional linux implementation of [Wallpaper Engine
 
 You need to own and install [Wallpaper Engine](https://store.steampowered.com/app/431960/Wallpaper_Engine/) on Steam. Open Wallpaper Engine via Steam so the wallpapers are downloaded to your system.
 > [!NOTE]
-> If you use Arch btw, you can install the app with the command below and skip step 3. It installs a prebuilt build of this app, which downloads Lovely itself (step 2).
+> If you use Arch btw, you can install the app with the command below and skip step 2. It installs a prebuilt build of this app.
 >
 > ```bash
 > yay -S wallpaperx-bin
@@ -31,36 +31,15 @@ You need to own and install [Wallpaper Engine](https://store.steampowered.com/ap
 >
 > Coming from `linux-wallpaper-engine-ux`? Run the same command and answer `y` when it asks to remove the old package.
 
-### 2. Install Lovely
-
-The app draws wallpapers with its own build of Lovely, from [our fork](https://github.com/jagrat7/lovely). Upstream [Almamu/linux-wallpaperengine](https://github.com/Almamu/linux-wallpaperengine) lacks what the wallpaper maker needs, such as off-screen previews (`--headless`, `--frame-stream`), camera shake and zoom fixes.
-
-You don't need to build it. When the app needs it, it offers **Install** (in Settings, or when you apply a wallpaper). Install downloads the fork's latest release, checks it against its published SHA-256, and unpacks it into the app's own folder, `~/.config/Linux Wallpaper Engine/backends/lovely/`. It asks for no password and uses no package manager. The app then runs that build ahead of any `lovely` on your PATH.
-
-Each app release names the fork release it was shipped with. After an app update, a renderer older than that release shows **Update**, which downloads the fork's latest release. A build of upstream or another fork shows **Update** too, since it lacks `--headless` and `--frame-stream`.
-
-The release is built for x86_64 with its libraries bundled, and needs glibc 2.39 or newer: Arch, Fedora 40 or newer, Ubuntu 24.04 or newer, Debian 13. Wayland works with compositors that support wlr-layer-shell-unstable, while X11 requires XRandr and `--screen-root <screen_name>` (as shown in `xrandr`) and currently does not work if a compositor or desktop environment (e.g. GNOME, KDE, Nautilus) is drawing the background. On NixOS, the flake's package (step 3) brings it.
-
-To install it by hand instead, download `lovely-<version>-linux-x86_64.tar.gz` from the [fork's releases](https://github.com/jagrat7/lovely/releases/latest), unpack it and put it on your PATH:
-
-```bash
-mkdir -p ~/.local/lib/lovely ~/.local/bin
-tar -xzf lovely-*-linux-x86_64.tar.gz -C ~/.local/lib/lovely --strip-components=1
-ln -s ~/.local/lib/lovely/lovely ~/.local/bin/lovely
-lovely --help
-```
-
-Test if it is working on your system by applying a wallpaper with the cli. For example (you will need to find your own path to the wallpaper file and the screen name):
-
-```bash
-lovely --screen-root DP-2 --bg /home/$USER/.local/share/Steam/steamapps/workshop/content/431960/<wallpaper_id>
-```
-
-
-
-### 3. Linux Wallpaper Engine UI
+### 2. Linux Wallpaper Engine UI
 
 Grab the latest package from [GitHub Releases](https://github.com/jagrat7/linux-wallpaper-engine/releases) for your distro.
+
+Everything the app needs to draw wallpapers is inside: it ships with [Lovely](https://github.com/jagrat7/lovely), our build of linux-wallpaperengine, so there is nothing else to install. That makes it a large download. You need:
+
+- a 64-bit Intel or AMD computer
+- glibc 2.39 or newer: Arch, Fedora 40 or newer, Ubuntu 24.04 or newer, or Debian 13
+- a Wayland desktop that lets programs draw the background (`wlr-layer-shell`, as Hyprland, Sway and KDE Plasma do), or X11 with XRandr and no desktop environment drawing its own background
 
 > **Coming from the Flatpak?** It isn't built anymore. Its settings stay in its sandbox, so before you first open the new install, copy them to where other installs look. This leaves an existing profile alone:
 >
@@ -110,7 +89,7 @@ Recommended OS-specific installations:
 yay -S wallpaperx-bin
 ```
 
-This installs the prebuilt release, so nothing is compiled except the backend. Launch it as **wallpaperX** from your app launcher, or run `wallpaperx`. The old `linux-wallpaper-engine-ux` package is no longer maintained; the command above replaces it.
+This installs the prebuilt release, so nothing is compiled. Launch it as **wallpaperX** from your app launcher, or run `wallpaperx`. The old `linux-wallpaper-engine-ux` package is no longer maintained; the command above replaces it.
 
 #### Nix / NixOS (Flakes)
 
@@ -221,7 +200,6 @@ Then simply consume the package:
 
 ## 🔮 Future Features
 
-- A single installation for both the backend and the UI.
 - Make per-wallpaper settings dynamic.
 
 

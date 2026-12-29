@@ -149,7 +149,7 @@ export function useOwnEffects({
           definition={definition}
           files={editing.files}
           document={tested(editing.effect)}
-          canTest={snapshot.canStream && isElectronRenderer()}
+          canTest={isElectronRenderer()}
           canReportErrors={snapshot.canReportShaders}
           onClose={close}
           onSave={async (files) => {

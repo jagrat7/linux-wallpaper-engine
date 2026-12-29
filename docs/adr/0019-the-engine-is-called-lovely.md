@@ -1,6 +1,6 @@
 # 19. The engine's program is called lovely
 
-Status: accepted, 2026-12-29. Amends ADRs 0017 and 0018, which name it `linux-wallpaperengine`.
+Status: accepted, 2026-12-29. Amends ADRs 0017 and 0018, which name it `linux-wallpaperengine`. The app ships the program itself since ADR 0020.
 
 ## Context
 

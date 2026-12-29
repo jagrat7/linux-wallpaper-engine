@@ -65,7 +65,7 @@ export function QuickEffectsButton({ wallpaper }: { wallpaper: Wallpaper }) {
           project={open.project}
           fresh={open.fresh}
           install={snapshot.install}
-          canPreview={snapshot.canStream && isElectronRenderer()}
+          canPreview={isElectronRenderer()}
           onClose={async (saved) => {
             setOpen(null)
             if (saved) await draw(open.project.id).catch(() => undefined)

@@ -1,7 +1,7 @@
 import { Schema } from 'effect'
 import type { AppSettings } from './app'
 import { SCALING_OPTIONS, type ScalingOption } from './display'
-import type { KindRenderers, ProviderId, ProviderSnapshot, WallpaperKey } from './provider'
+import type { ProviderId, ProviderSnapshot, WallpaperKey } from './provider'
 
 // Single source of truth for wallpaper filter/type options
 export const FILTER_TYPE_OPTIONS = [
@@ -27,10 +27,6 @@ export type PlaybackInvalidationKey = (typeof PLAYBACK_INVALIDATION_KEYS)[number
 export const isPlaybackInvalidationKey = (key: string): key is PlaybackInvalidationKey =>
   (PLAYBACK_INVALIDATION_KEYS as readonly string[]).includes(key)
 
-export const BACKEND_NOT_INSTALLED_ERROR_MESSAGE =
-  'Lovely is not installed or is not available on PATH'
-/** What applying an image answers in window mode: images are drawn on screens only. */
-export const IMAGE_WINDOW_MODE_MESSAGE = 'Still images cannot be shown in window mode'
 export const WALLPAPER_APPLY_FAILED_MESSAGE = 'Wallpaper failed to apply. It may not be compatible.'
 
 export const AGE_RATING_VALUES = ['g', 'pg13', 'r'] as const
@@ -56,7 +52,7 @@ export interface Wallpaper {
   id: string
   /** The provider it came from. With `id`, it makes the wallpaper's key (`wallpaperKey`). */
   provider: ProviderId
-  /** What the file is, which decides the renderer. Not the `type` filter shown in the UI. */
+  /** What the file is. Not the `type` filter shown in the UI. */
   kind: WallpaperKind
   workshopId?: string
   title: string
@@ -75,18 +71,13 @@ export interface Wallpaper {
   lastAppliedAt?: number
 }
 
-/**
- * The library, every provider it could come from, and the renderers to pick from.
- * `providers` and `renderers` are empty while a launch's first backend checks run.
- */
+/** The library, and every provider it could come from. */
 export interface Catalog {
   wallpapers: Wallpaper[]
   providers: ProviderSnapshot[]
-  /** Each kind with more than one renderer: whether each works here, and which one draws. */
-  renderers: KindRenderers[]
 }
 
-// How the Wallpaper Engine renderer starts one wallpaper: its folder, where it draws, and the
+// How the renderer starts one wallpaper: its folder or file, where it draws, and the
 // settings it plays with. The renderer builds this at start; a screen item never holds it
 export interface ApplyWallpaperOptions {
   backgroundId: string
@@ -104,14 +95,10 @@ export interface ApplyWallpaperOptions {
   windowed?: WindowGeometry | 'emit-flag'
 }
 
-/**
- * The image files the local and git providers list, by extension, lower case
- * (docs/adr/0013-pick-the-image-renderer.md). awww draws them all. swaybg draws
- * WebP only with gdk-pixbuf's WebP loader, and a GIF's first frame; awww plays GIFs.
- */
+/** The image files the local and git providers list, by extension, lower case. An animated one plays. */
 export const IMAGE_FILE_EXTENSIONS = ['.jpg', '.jpeg', '.png', '.bmp', '.gif', '.webp'] as const
 
-/** What a wallpaper file is. Decides which renderer shows it. */
+/** What a wallpaper file is. Decides what the UI offers for it (`KIND_CAPABILITIES`). */
 export const WALLPAPER_KINDS = ['wallpaper-engine', 'image', 'video'] as const
 export type WallpaperKind = (typeof WALLPAPER_KINDS)[number]
 
@@ -119,7 +106,7 @@ export type WallpaperKind = (typeof WALLPAPER_KINDS)[number]
 export const WINDOW_SCREEN = 'default'
 
 /**
- * What one screen shows. Says what it is, never which renderer, and names its
+ * What one screen shows. Names its
  * wallpaper by id only: the renderer finds the folder, the settings and the
  * wallpaper's overrides when it starts. When it plays a playlist, the wallpaper
  * is the item the playlist is on.
@@ -136,15 +123,11 @@ export interface MutationResult {
   success: boolean
   error?: string
   screens?: string[]
-  /** The start failed because the renderer's backend is missing, so the UI can offer to install it. */
-  missingBackend?: boolean
 }
 
 export type ApplyResult = MutationResult & {
   /** The wallpaper a random apply picked */
   wallpaperTitle?: string
-  /** What the picked wallpaper is, so the UI names the right missing backend */
-  wallpaperKind?: WallpaperKind
 }
 
 /** One screen that is showing something, as the UI lists it. */
@@ -236,20 +219,18 @@ export const ENGINE_OVERRIDE_FIELDS = [
 export type EngineOverrideField = (typeof ENGINE_OVERRIDE_FIELDS)[number]
 
 /**
- * What the UI offers for a wallpaper of each kind, from what the renderer that
- * shows it reads. A still image reads only its scaling, so the details panel
+ * What the UI offers for a wallpaper of each kind, from what has an
+ * effect on it. An image reads only its scaling, so the details panel
  * hides audio, mouse, parallax and particle overrides, project properties and
  * the compatibility check for it.
  */
 export interface KindCapabilities {
-  /** The engine overrides its renderer reads, as keys of `ENGINE_OVERRIDE_FIELDS`. */
+  /** The engine overrides that change it, as keys of `ENGINE_OVERRIDE_FIELDS`. */
   overrides: readonly EngineOverrideField['key'][]
   /** Has properties of its own to set (`--set-property`). */
   properties: boolean
   /** Can be checked by the compatibility scan. */
   compatibility: boolean
-  /** Can open in window mode's one window. */
-  windowed: boolean
 }
 
 export const KIND_CAPABILITIES: Record<WallpaperKind, KindCapabilities> = {
@@ -257,10 +238,9 @@ export const KIND_CAPABILITIES: Record<WallpaperKind, KindCapabilities> = {
     overrides: ENGINE_OVERRIDE_FIELDS.map((field) => field.key),
     properties: true,
     compatibility: true,
-    windowed: true,
   },
-  image: { overrides: ['scaling'], properties: false, compatibility: false, windowed: false },
-  video: { overrides: [], properties: false, compatibility: false, windowed: false },
+  image: { overrides: ['scaling'], properties: false, compatibility: false },
+  video: { overrides: [], properties: false, compatibility: false },
 }
 
 const SCALING_VALUES = SCALING_OPTIONS.map((o) => o.value)

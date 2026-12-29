@@ -1,8 +1,7 @@
 import { Array as Arr, Clock, Context, Effect, Fiber, FiberSet, Layer } from 'effect'
-import { hostCommandExists } from '../utils/host'
 import type { ProbeResult } from '@wallpaperx/contracts/renderer'
 import type { Wallpaper } from '@wallpaperx/contracts/wallpaper'
-import { WALLPAPER_ENGINE_BACKEND, type WallpaperKey } from '@wallpaperx/contracts/provider'
+import type { WallpaperKey } from '@wallpaperx/contracts/provider'
 import { wallpaperKey } from '@wallpaperx/wallpaper-key'
 import {
   type CompatibilityResult,
@@ -181,11 +180,6 @@ export class CompatibilityService extends Context.Service<
           if (scanProgress.running) {
             return { total: scanProgress.total, scanned: scanProgress.scanned }
           }
-
-          const backendInstalled = yield* Effect.promise(() =>
-            hostCommandExists(WALLPAPER_ENGINE_BACKEND.command),
-          )
-          if (!backendInstalled) return { total: 0, scanned: 0 }
 
           const tested = yield* getCompatibilityMap
           const toScan = wallpapers.filter((w) => !tested[wallpaperKey(w.provider, w.id)])

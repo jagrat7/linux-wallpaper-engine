@@ -21,8 +21,8 @@ export default function AlertDemo() {
       </Alert>
       <Alert variant="warning">
         <AlertTriangle />
-        <AlertTitle>Backend not installed</AlertTitle>
-        <AlertDescription>Install Lovely to apply scene wallpapers.</AlertDescription>
+        <AlertTitle>Steam is not running</AlertTitle>
+        <AlertDescription>Start Steam to download from the Workshop.</AlertDescription>
       </Alert>
       <Alert variant="destructive">
         <OctagonAlert />

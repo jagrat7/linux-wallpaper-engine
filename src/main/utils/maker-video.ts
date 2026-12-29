@@ -9,6 +9,7 @@ import {
   type MakerVideoInput,
   type MakerVideoProgress,
 } from '@wallpaperx/contracts/maker'
+import { ENGINE } from '@wallpaperx/contracts/engine'
 import { hostExecFileAsync, hostSpawn, resolveHostCommand } from './host'
 import { previewArgs, stopRenderer, watchRenderer } from './maker-project'
 
@@ -242,7 +243,7 @@ export async function renderVideo({
     // After its exit, once everything it said has arrived
     const encoded = new Promise<number | null>((resolve) => encoder.once('close', resolve))
     const renderer = hostSpawn(
-      'lovely',
+      ENGINE.command,
       [
         '--headless',
         // Each frame is drawn as soon as the last one is taken; LWE_FIXEDSTEP keeps the time

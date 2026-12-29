@@ -78,7 +78,6 @@ async function render(
       width: WIDTH,
       height: HEIGHT,
       settleMs: 1000,
-      headless: true,
     }),
   )
 }

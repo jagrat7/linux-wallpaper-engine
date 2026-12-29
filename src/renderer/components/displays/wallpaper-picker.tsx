@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { Search } from 'lucide-react'
-import { KIND_CAPABILITIES, type Wallpaper } from '@wallpaperx/contracts/wallpaper'
+import type { Wallpaper } from '@wallpaperx/contracts/wallpaper'
 import type { WallpaperKey } from '@wallpaperx/contracts/provider'
 import { wallpaperKey } from '@wallpaperx/wallpaper-key'
 import { Input } from '@/components/ui/input'
@@ -15,31 +15,26 @@ interface WallpaperPickerProps {
 
 /**
  * The library with a search, for a dialog of a set height. The search and sort
- * are its own: the filter bar's are saved, and shared with the library page. In window mode it lists
- * only what can open in the window.
+ * are its own: the filter bar's are saved, and shared with the library page.
  */
 export function WallpaperPicker({ current, onPick }: WallpaperPickerProps) {
   const [searchQuery, setSearchQuery] = useState('')
   const { offered, isLoading, compatibilityMap, appSettings } = useWallpapers()
-  const windowMode = appSettings?.windowMode ?? false
 
   const shown = useMemo(
     () =>
-      filterAndSortWallpapers(
-        windowMode ? offered.filter(({ kind }) => KIND_CAPABILITIES[kind].windowed) : offered,
-        {
-          searchQuery,
-          filterType: [],
-          filterAgeRating: [],
-          filterTags: [],
-          filterResolution: [],
-          filterCompatibility: [],
-          filterColor: [],
-          sortBy: 'recent',
-          sortOrder: 'desc',
-        },
-      ),
-    [offered, searchQuery, windowMode],
+      filterAndSortWallpapers(offered, {
+        searchQuery,
+        filterType: [],
+        filterAgeRating: [],
+        filterTags: [],
+        filterResolution: [],
+        filterCompatibility: [],
+        filterColor: [],
+        sortBy: 'recent',
+        sortOrder: 'desc',
+      }),
+    [offered, searchQuery],
   )
 
   return (

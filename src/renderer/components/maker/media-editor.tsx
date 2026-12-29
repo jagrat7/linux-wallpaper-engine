@@ -152,7 +152,6 @@ export function MediaEditor({
               project={project}
               width={document.width}
               height={document.height}
-              canRender={snapshot.canRender}
               version={editor.version}
               pending={editor.behind}
               onReady={() => undefined}
@@ -164,7 +163,7 @@ export function MediaEditor({
             <EmptyState
               icon={MonitorOff}
               title="This page can’t be shown yet"
-              description="Web pages of your own need a newer Lovely. You can edit the project until then."
+              description="This version of the app can’t draw web pages of your own. You can still edit the project."
             />
           )}
         </div>

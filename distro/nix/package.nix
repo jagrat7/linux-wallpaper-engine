@@ -11,7 +11,6 @@
   makeDesktopItem,
 
   lovely,
-  swaybg,
   xrandr,
   wlr-randr,
   gnome-randr,
@@ -28,7 +27,6 @@
 let
   appRuntime = [
     lovely
-    swaybg
     xrandr
     wlr-randr
     gnome-randr

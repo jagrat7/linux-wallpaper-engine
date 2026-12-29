@@ -16,7 +16,7 @@ import type { Rotation } from '@wallpaperx/contracts/playlist'
 import { followsTheme } from '@wallpaperx/playlist'
 import type { WallpaperKey } from '@wallpaperx/contracts/provider'
 import type { PlacementsFrom, ScreenState } from '@wallpaperx/contracts/supervisor'
-import { IMAGE_WINDOW_MODE_MESSAGE, WINDOW_SCREEN } from '@wallpaperx/contracts/wallpaper'
+import { WINDOW_SCREEN } from '@wallpaperx/contracts/wallpaper'
 import { DatabaseService } from '../database/database'
 import { DisplayService } from '../display'
 import { InvalidationService } from '../invalidation'
@@ -49,7 +49,6 @@ import type {
 import {
   APPLYING,
   FOLLOW_DEBOUNCE_MS,
-  canShow,
   delayMs,
   emptyResult,
   isOrderOf,
@@ -166,10 +165,9 @@ export class RotationService extends Context.Service<
         })
 
       /**
-       * The item `state` shows. One that is not installed, or an image in window
-       * mode, which has no renderer for it, is skipped, as a failure: the next one is
-       * saved and tried, after one library scan in case it moved. After a full cycle
-       * of failures the rotation ends. Answers the reason when there is nothing to
+       * The item `state` shows. One that is not installed is skipped, as a
+       * failure: the next one is saved and tried, after one library scan in case it
+       * moved. After a full cycle of failures the rotation ends. Answers the reason when there is nothing to
        * show, with what the screen does next, or undefined when the row moved on.
        */
       const resolve = (first: RotationState, by: Direction = 1) =>
@@ -183,7 +181,6 @@ export class RotationService extends Context.Service<
           const delay = delayMs(playlist.settings)
           let state = first
           let rescanned = false
-          let message: string | undefined
           while (true) {
             const id = state.sequence[state.position]
             let found = yield* locate(id)
@@ -192,7 +189,7 @@ export class RotationService extends Context.Service<
               yield* provider.readLibrary({ settled: true })
               found = yield* locate(id)
             }
-            if (found !== null && canShow(found.kind, state.screen)) {
+            if (found !== null) {
               const resolved: Resolved = {
                 state,
                 item: { kind: found.kind, wallpaperId: id, playlistId: playlist.id },
@@ -203,13 +200,10 @@ export class RotationService extends Context.Service<
             }
 
             const failures = state.failures + 1
-            if (found !== null) message = IMAGE_WINDOW_MODE_MESSAGE
-            yield* Effect.logWarning(
-              `Rotation on ${state.screen}: skipping ${id}: ${found === null ? 'not installed' : IMAGE_WINDOW_MODE_MESSAGE}`,
-            )
+            yield* Effect.logWarning(`Rotation on ${state.screen}: skipping ${id}: not installed`)
             if (failures >= state.sequence.length) {
               const next = yield* giveUp(state.screen)
-              const nothing: Unresolved = { reason: 'nothing-playable', message, next }
+              const nothing: Unresolved = { reason: 'nothing-playable', next }
               return nothing
             }
             const from = state
@@ -284,7 +278,7 @@ export class RotationService extends Context.Service<
        * wait, a waiting one waits for the rest, a paused one waits for resume. A
        * failure counts, saves the next item and retries after a pause. After a full
        * cycle of failures the rotation gives up, or keeps its row for a later launch
-       * when it is the backend that is missing or unusable and it had shown an item.
+       * when it is the engine that does not run and it had shown an item.
        */
       const settle = ({ state, delay, overrides }: Resolved, outcome: Outcome, by: Direction = 1) =>
         Effect.gen(function* () {
@@ -319,9 +313,9 @@ export class RotationService extends Context.Service<
             `Rotation on ${screen}: ${state.sequence[state.position]} did not start${outcome.message ? ` (${outcome.message})` : ''}`,
           )
           if (failures >= state.sequence.length) {
-            const missing =
-              outcome.reason === 'missing-backend' || outcome.reason === 'unusable-backend'
-            if (!missing || replaced.has(screen)) return yield* giveUp(screen)
+            if (outcome.reason !== 'engine-unavailable' || replaced.has(screen)) {
+              return yield* giveUp(screen)
+            }
             running.delete(screen)
             yield* announce
             return undefined
@@ -427,7 +421,7 @@ export class RotationService extends Context.Service<
 
       /**
        * Shows each saved rotation in `states` in one `show`, then starts its fiber.
-       * With `starting`, a missing or unusable backend undoes the start, and the
+       * With `starting`, an engine that does not run undoes the start, and the
        * user is told, whatever else the playlist holds.
        */
       const apply = (
@@ -440,8 +434,8 @@ export class RotationService extends Context.Service<
           for (const state of states) {
             const resolved = yield* resolve(state, by)
             if (resolved && 'reason' in resolved) {
-              const { reason, message, next } = resolved
-              into.failed.push({ screen: state.screen, reason, message })
+              const { reason, next } = resolved
+              into.failed.push({ screen: state.screen, reason })
               if (next) yield* goOn(state.screen, next)
             } else if (resolved) ready.push(resolved)
           }
@@ -456,7 +450,7 @@ export class RotationService extends Context.Service<
             const outcome = outcomeOf(shown, screen)
             if (outcome === 'shown') into.changed.push(screen)
             else {
-              into.failed.push({ screen, ...outcome, kind: resolved.item.kind })
+              into.failed.push({ screen, ...outcome })
             }
             const undone = starting && outcome !== 'shown' && outcome.reason !== 'failed'
             const next = yield* undone ? giveUp(screen) : settle(resolved, outcome, by)
@@ -633,7 +627,7 @@ export class RotationService extends Context.Service<
             yield* end(screen)
             into.changed.push(screen)
           }
-          // One that gave up on a missing backend runs no more, but its row would bring it back
+          // One that gave up on an engine that does not run plays no more, but its row would bring it back
           yield* database.run(deleteRotations(targets))
           return into
         })
@@ -881,14 +875,9 @@ export class RotationService extends Context.Service<
         if (before && (yield* playlists.getPlaylists).some(({ startWhen }) => startWhen)) {
           yield* provider.readLibrary({ settled: true })
           const inLine = triggeredBy(theme, yield* playlists.getPlaylists)
-          const { windowMode } = yield* settings.loadSettings
-          const shows = (id: WallpaperKey) =>
-            Effect.map(
-              locate(id),
-              (found) => found !== null && canShow(found.kind, windowMode ? WINDOW_SCREEN : null),
-            )
+          const installed = (id: WallpaperKey) => Effect.map(locate(id), (found) => found !== null)
           const triggered = yield* Effect.findFirst(inLine, ({ wallpapers }) =>
-            Effect.map(Effect.findFirst(wallpapers, shows), Option.isSome),
+            Effect.map(Effect.findFirst(wallpapers, installed), Option.isSome),
           )
           const playing = new Set([...running.values()].map(({ playlistId }) => playlistId))
           if (Option.isSome(triggered) && !playing.has(triggered.value.id)) {

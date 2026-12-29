@@ -295,11 +295,8 @@ async function withPicture(action: CreateAction): Promise<CreateInput> {
   return { kind, title, image: { name: path.basename(picture), data } }
 }
 
-/** What the installed Lovely can do; see `MakerSnapshot`. */
-export type MakerRenderer = Pick<
-  MakerSnapshot,
-  'canAnimateModels' | 'canUsePaths' | 'canRigPuppets'
->
+/** What this Lovely can do; see `MakerSnapshot`. */
+export type MakerRenderer = Pick<MakerSnapshot, 'canUsePaths' | 'canRigPuppets'>
 const savedFormat = ({ canUsePaths }: MakerRenderer) => (canUsePaths ? 'paths' : 'linux')
 
 /** Reserves a fresh folder. A failed import must never leave a half-built project in Create. */
@@ -525,13 +522,7 @@ export const writeAction = async (
       video: true,
     }))
   } else if (action.kind === 'addModel') {
-    const added = await addModel(
-      dir,
-      action,
-      assetsDir,
-      renderer.canAnimateModels,
-      renderer.canRigPuppets,
-    )
+    const added = await addModel(dir, action, assetsDir, renderer.canRigPuppets)
     if ('models' in added) return { success: true, models: added.models }
     await addLayer(added.layer, action.ownSize)
     return { success: true, project: await readProject(action.id, dir), note: added.note }

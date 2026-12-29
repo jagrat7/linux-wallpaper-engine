@@ -72,9 +72,9 @@ The rotation service listens for a change of the theme or the library. It waits 
 A playlist can have a trigger, `startWhen`, which is a `PlaylistWhen` too: `{}` is every theme. When the desktop switches to a theme it matches, the playlist starts on every screen by itself, over whatever they show. Together with a `theme` item, applying a theme plays its wallpapers with the user's own. The editor calls it **Auto-start**, and turning it on adds the `theme` item, which the user can remove.
 
 - **A switch pulls it, not a state.** The trigger is looked at once, when the theme's name or its light or dark scheme changes. A wallpaper the user applies afterwards, or a stop, stands until the next switch. Saving a trigger starts nothing.
-- **One playlist starts.** Of the triggers that match, the one naming the theme wins over one for its scheme, and that over one for every theme; between equals, the playlist edited last. A playlist with nothing to play on this theme, or none of it installed, or only images in window mode, is passed over.
+- **One playlist starts.** Of the triggers that match, the one naming the theme wins over one for its scheme, and that over one for every theme; between equals, the playlist edited last. A playlist with nothing to play on this theme, or none of it installed, is passed over.
 - **One that already plays is left alone**, on the screens it plays on, and paused if it is. It takes up the new theme as any running playlist does.
-- **One that cannot start changes nothing.** Each screen goes back to the playlist or wallpaper it had, as when the program that draws images is missing. One that fails to show its first item tries the others, and the screen goes back once all have failed. That holds for a playlist the user starts too.
+- **One that cannot start changes nothing.** Each screen goes back to the playlist or wallpaper it had, as when the engine does not run. One that fails to show its first item tries the others, and the screen goes back once all have failed. That holds for a playlist the user starts too.
 - **Also for a switch made while the app was closed.** The theme last seen is saved (`seen_theme`), after the playlist started, and the next launch compares. The first launch ever only saves it.
 - **Nothing ends a playlist but the user or another trigger.** Leaving the theme that started it does not stop it.
 
@@ -88,14 +88,14 @@ Migration `0006_playlist_rules` makes `playlist_items` again with a `kind`, a `w
 
 - **One list says it all.** Order, shuffle, interval and overrides work the same for a pick and a rule, and there is one editor.
 - **Rotation knows nothing about themes.** It plays a list of ids and is told when the list changed.
-- **A theme as a provider reuses the library.** Scanning, watching, thumbnails, applying one by hand and the image renderers all work already.
+- **A theme as a provider reuses the library.** Scanning, watching, thumbnails, applying one by hand and drawing them all work already.
 - **A source is one small file.** Omarchy is not special in the code, only the one that is built in.
 
 ## What we gave up
 
 - **A theme switch re-shows every screen that plays the theme at once**, so each restarts its backend together.
 - **Two programs draw.** Omarchy draws its own background on a switch, under the app's. Which surface is on top is the compositor's choice (ADR 0013); the app's is the newer one after a switch, but nobody has checked this on a real screen.
-- **Images only.** Omarchy also plays videos as backgrounds. The app has no renderer for a plain video yet, so they are left out.
+- **Images only.** Omarchy also plays videos as backgrounds. The library has no plain videos yet, so they are left out.
 - **An older release does not know rules.** It leaves them out of what it plays, and drops them when it saves the playlist. The migration keeps a backup of the file as it was.
 
 ## Rejected

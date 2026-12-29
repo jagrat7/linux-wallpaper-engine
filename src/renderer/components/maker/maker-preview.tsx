@@ -39,8 +39,6 @@ interface MakerPreviewProps {
   /** Canvas size, from the document being edited. */
   width: number
   height: number
-  /** Whether Lovely is installed to draw frames. */
-  canRender: boolean
   /** A new number starts the stream again, from the project as saved. */
   version: number
   /** An edit the running preview cannot show is on its way, so the frame shown is out of date. */
@@ -64,8 +62,7 @@ function previewView(zoom: number, x: number, y: number) {
 }
 
 /**
- * The project as Lovely draws it. Where the renderer can stream frames off
- * screen, the preview plays live, and starts again after an edit it cannot take while it plays;
+ * The project as Lovely draws it. In the app window the preview plays live, and starts again after an edit it cannot take while it plays;
  * otherwise it is one frame, rendered again after every save. The last good frame stays up while
  * the next renders, so the preview never blanks or flickers.
  */
@@ -75,7 +72,6 @@ export function MakerPreview({
   project,
   width,
   height,
-  canRender,
   version,
   pending,
   onReady,
@@ -84,15 +80,14 @@ export function MakerPreview({
   children,
 }: MakerPreviewProps) {
   // The live preview, fetched through the app's own protocol, so only in the app window
-  const snapshot = useAtomValue(rpcQuery('maker.snapshot'), dataOf)
-  const canStream = canRender && Boolean(snapshot?.canStream) && isElectronRenderer()
+  const canStream = isElectronRenderer()
   // In the app window the live preview shows each edit, so a still is only taken for the
   // project's thumbnail, once on leaving; elsewhere each saved edit is rendered as a still
   const stillQuery = rpcQuery(
     'maker.render',
     { id: project.id },
     {
-      enabled: canRender && snapshot !== undefined && !canStream,
+      enabled: !canStream,
       staleTime: Infinity,
       retry: false,
     },
@@ -136,7 +131,7 @@ export function MakerPreview({
   const live = usePreviewStream(
     canvas,
     canStream
-      ? `${makerPreviewUrl(project.id, version, steady && shakes && snapshot?.canEditLive)}&attempt=${attempt}&detail=${detail}`
+      ? `${makerPreviewUrl(project.id, version, steady && shakes)}&attempt=${attempt}&detail=${detail}`
       : null,
     undefined,
     controls.stats && !controls.clean ? setStats : undefined,
@@ -173,7 +168,7 @@ export function MakerPreview({
   const { dragging, dropProps } = useImageDrop(onDropImage)
   const shown = frame ?? (project.thumbnail ? mediaUrl(project.thumbnail, project.updatedAt) : null)
   // Busy until the source in use draws the newest version: the stream's first frame, or the still
-  const busy = canRender && (pending || (canStream ? live.starting : still.waiting))
+  const busy = pending || (canStream ? live.starting : still.waiting)
   const error =
     live.error ??
     (rendered && !rendered.success ? rendered.error : null) ??
@@ -244,10 +239,7 @@ export function MakerPreview({
               src={shown}
               alt={`Preview of ${project.document.title}`}
               draggable={false}
-              className={cn(
-                'size-full object-contain',
-                !frame && canRender && 'opacity-60 blur-[1px]',
-              )}
+              className={cn('size-full object-contain', !frame && 'opacity-60 blur-[1px]')}
             />
           )}
 
@@ -323,11 +315,6 @@ export function MakerPreview({
             >
               <Loader2 className="size-3 animate-spin" aria-hidden />
               Rendering
-            </span>
-          )}
-          {!canRender && (
-            <span className="bg-background/90 text-muted-foreground rounded-md px-2.5 py-1.5 text-xs shadow-sm">
-              Install Lovely for a live preview
             </span>
           )}
           {!busy && error && (

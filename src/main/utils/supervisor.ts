@@ -23,7 +23,6 @@ export const showOutcome = (result: ShowResult): MutationResult => {
   return {
     success: false,
     ...(first?.message && { error: first.message }),
-    ...(first?.reason === 'missing-backend' && { missingBackend: true }),
   }
 }
 

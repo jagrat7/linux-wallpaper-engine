@@ -21,7 +21,7 @@ import { IMAGE_FILE_EXTENSIONS, type Wallpaper } from '@wallpaperx/contracts/wal
 import { encodeWorkshopCursor } from '@wallpaperx/workshop-cursor'
 import { bootApp, onInvalidate, type TestApp } from '#test/helpers/app'
 import { params, timeout } from '#test/helpers/arbitraries'
-import { waitFor, writeFakeSwaybg } from '#test/helpers/fake-commands'
+import { waitFor } from '#test/helpers/fake-commands'
 import {
   fakeFiles,
   startFakeCatalogs,
@@ -46,7 +46,6 @@ import { ProviderService } from '../../providers/provider'
 // (test/helpers/test-clock.ts).
 
 const env = createTestEnv()
-writeFakeSwaybg(env.bin)
 let fake: FakeCatalogs
 
 beforeAll(async () => {
@@ -1364,7 +1363,7 @@ describe('downloads', () => {
   })
 
   it(
-    'shows a download with swaybg, by its file and its catalog id',
+    'shows a download, by its file and its catalog id',
     async () => {
       forgetEverything()
       const file: FakeCatalogFile = {
@@ -1396,14 +1395,7 @@ describe('downloads', () => {
         () => env.liveBackends().filter((live) => live.args.includes(screen)),
         (live) => live.length === 1,
       )
-      expect(backend.args).toEqual([
-        '--output',
-        screen,
-        '--image',
-        wallpaper.path,
-        '--mode',
-        'fill',
-      ])
+      expect(backend.args.slice(0, 4)).toEqual(['--screen-root', screen, '--bg', wallpaper.path])
       expect(await s.app.sql('SELECT screen, wallpaper_id FROM screen_state')).toEqual([
         { screen, wallpaper_id: `bjarneo:${file.path}` },
       ])

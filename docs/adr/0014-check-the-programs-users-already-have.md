@@ -1,6 +1,6 @@
 # 14. One check for the renderer programs a user already has
 
-Status: accepted, 2026-12-01. Builds on ADRs 0002 and 0009. ADRs 0010 and 0013, above it in the stack, fill in their renderers' parts. Issues: JAG-73, JAG-269.
+Status: replaced by ADR 0020, 2026-12-29. Accepted, 2026-12-01. Builds on ADRs 0002 and 0009. ADRs 0010 and 0013, above it in the stack, fill in their renderers' parts. Issues: JAG-73, JAG-269.
 
 ## Context
 

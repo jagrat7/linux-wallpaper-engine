@@ -66,7 +66,7 @@ const settingsAtom = localStorageAtom('maker-video-settings', LastSettings, {
 /** Renders the project to a video file, without sound, as Wallpaper Engine's Render Video does. */
 export function VideoDialog({
   project,
-  snapshot: { canStream, videoFormats },
+  snapshot: { videoFormats },
   flush,
   onClose,
 }: {
@@ -190,21 +190,18 @@ export function VideoDialog({
               </Button>
             </DialogFooter>
           </>
-        ) : !canStream || !format ? (
+        ) : !format ? (
           <>
             <Alert variant="warning">
               <TriangleAlert />
               <AlertTitle>
-                {!canStream
-                  ? 'The renderer needs an update'
-                  : videoFormats
-                    ? 'FFmpeg cannot write any of these formats'
-                    : 'FFmpeg is not installed'}
+                {videoFormats
+                  ? 'FFmpeg cannot write any of these formats'
+                  : 'FFmpeg is not installed'}
               </AlertTitle>
               <AlertDescription>
-                {canStream
-                  ? 'Videos are written by FFmpeg. Install the “ffmpeg” package with your system’s package manager, then open this again.'
-                  : 'This Lovely cannot draw off screen. Update it in Settings, then open this again.'}
+                Videos are written by FFmpeg. Install the “ffmpeg” package with your system’s
+                package manager, then open this again.
               </AlertDescription>
             </Alert>
             <DialogFooter>

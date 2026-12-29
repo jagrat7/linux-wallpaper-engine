@@ -46,16 +46,12 @@ else if (${JSON.stringify(fails ?? '')}) {
  * the exact clock only when `LWE_FIXEDSTEP` asks for it, and says so, as the real one does. An
  * `oldClock` one does not know it.
  */
-export const writeFakeFrames = (
-  env: TestEnv,
-  { frames = Infinity, oldClock = false, help = '' } = {},
-): void =>
+export const writeFakeFrames = (env: TestEnv, { frames = Infinity, oldClock = false } = {}): void =>
   node(
     env,
     'lovely',
     `const fs = require('node:fs')
 const args = process.argv.slice(2)
-if (args[0] === '--help') { process.stdout.write(${JSON.stringify(help)}); process.exit() }
 const [width, height] = args[args.indexOf('--window') + 1].slice(4).split('x').map(Number)
 if (process.env.LWE_FIXEDSTEP && !${oldClock}) {
   fs.writeSync(1, 'Advancing the clock by ' + process.env.LWE_FIXEDSTEP + 's per frame\\n')

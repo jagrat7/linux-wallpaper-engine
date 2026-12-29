@@ -62,7 +62,7 @@ export function changePicked(
   change: (key: MakerKey) => MakerKey,
 ): MakerDocument {
   const layer = document.layers.find(({ id }) => id === layerId) ?? null
-  return channels(layer, true).reduce((current, channel) => {
+  return channels(layer).reduce((current, channel) => {
     const frames = picked[channel.id]
     if (!frames?.length || channel.bound) return current
     return changeOwner(current, layerId, channel, (owner) => ({
@@ -101,7 +101,7 @@ export function removePicked(
   return refs.reduce((current, { id, frame }) => {
     // Read again each time, as a clock's last key takes its settings with it
     const layer = current.layers.find((candidate) => candidate.id === layerId) ?? null
-    const channel = channels(layer, true).find((candidate) => candidate.id === id)
+    const channel = channels(layer).find((candidate) => candidate.id === id)
     return channel && !channel.bound ? editKeys(current, layerId, channel, frame) : current
   }, document)
 }

@@ -1,7 +1,7 @@
 import type { Effect } from 'effect'
 import type { StartFailureReason } from './renderer'
 import type { WallpaperKey } from './provider'
-import type { ScreenItem, WallpaperKind } from './wallpaper'
+import type { ScreenItem } from './wallpaper'
 
 // The commands the supervisor takes and what it answers with
 // (docs/adr/0003-supervisor-takes-commands.md)
@@ -20,7 +20,7 @@ export interface Placement {
 export interface ScreenState {
   item: ScreenItem
   paused: boolean
-  /** False when the screen has no session: read back from the database, or kept after a missing backend. */
+  /** False when the screen has no session: read back from the database, or kept because the engine did not run. */
   live: boolean
 }
 
@@ -35,14 +35,14 @@ export type SupervisorCommand =
    * only once its new item can be seen, so the desktop never shows in between.
    * The rest of a stopped session restarts together, as one start, with its own item.
    * A new session on a screen marked paused is paused again.
-   * A screen whose start fails keeps playing what it showed. One that showed nothing is forgotten, except on `missing-backend` or `unusable-backend`, where it stays saved and not live.
+   * A screen whose start fails keeps playing what it showed. One that showed nothing is forgotten, except on `engine-unavailable`, where it stays saved and not live.
    * Announces `wallpaper.applied`.
    */
   | { kind: 'show'; placements: Placement[] }
   /**
    * Start every screen again with what it shows, in one `show`. A screen that is
    * not placed again is cleared and forgotten, or keeps what it has when a
-   * start finds the backend missing or unusable.
+   * start finds that the engine does not run.
    * The launch uses it to bring back the last run's screens, and a change of
    * settings or of a wallpaper's overrides to apply it: the renderer reads both
    * when it starts. Screens showing the same wallpaper with the same paused mark
@@ -54,21 +54,18 @@ export type SupervisorCommand =
    * `instead` places some screens itself, as the rotation service does for the
    * screens whose playlist moved on while the app was closed.
    *
-   * With `kinds`, only the screens showing those kinds start again, and the
-   * rest are left alone, as a change of the image renderer needs. With
-   * `wallpaperId`, only the screens showing that wallpaper, as a change of its
-   * overrides needs.
+   * With `wallpaperId`, only the screens showing that wallpaper start again, as a
+   * change of its overrides needs.
    */
   | {
       kind: 'restart'
-      kinds?: WallpaperKind[]
       wallpaperId?: WallpaperKey
       instead?: PlacementsFrom
     }
   /**
    * Clear screens. All screens when `screens` is left out; in window mode the
    * window goes with any screen named.
-   * A screen that is not live is cleared through its renderer's `clear`.
+   * A screen that is not live is cleared through the renderer's `clear`.
    * The rest of a stopped session restarts as in `show`.
    * Announces `wallpaper.stopped`.
    */

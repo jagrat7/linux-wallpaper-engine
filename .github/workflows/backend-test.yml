@@ -1,6 +1,6 @@
 name: Backend tests
 
-# Runs the Wallpaper Engine renderer's tests against the real Lovely,
+# Runs the renderer's tests against the real Lovely,
 # our fork's release as the flake packages it, on a virtual X display with software OpenGL.
 # They are slow, so pull requests skip them: the release workflow calls this before
 # publishing, and it can be run on a branch by hand.

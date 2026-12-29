@@ -1,7 +1,6 @@
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import { expect } from 'e2e'
-import { writeFakeSwaybg } from '../test/helpers/fake-commands.ts'
 import { addOmarchyTheme, setOmarchyTheme, writeImage } from '../test/helpers/omarchy.ts'
 import type { TestEnv } from '../test/helpers/test-env.ts'
 import { SAMPLE_WALLPAPERS, flagValue, isAlive, machineTest, test } from './fixture.ts'
@@ -76,7 +75,6 @@ test('creates, applies and deletes a playlist', async ({ app, screen, electron, 
 })
 
 const themedTest = machineTest({ desktop: 'Hyprland' }, (env) => {
-  writeFakeSwaybg(env.bin)
   addOmarchyTheme(env, 'everforest', ['1-tree-tops.png'])
   addOmarchyTheme(env, 'gruvbox', ['1-dunes.png', '2-canyon.png'])
   setOmarchyTheme(env, 'everforest')
@@ -180,7 +178,6 @@ const describeTheme = (env: TestEnv, name: string) => {
   fs.writeFileSync(file, JSON.stringify({ name, wallpapers: ['~/walls/lake.png'] }))
 }
 const sharedImageTest = machineTest({}, (env) => {
-  writeFakeSwaybg(env.bin)
   writeImage(path.join(env.home, 'walls', 'lake.png'))
   describeTheme(env, 'dawn')
 })

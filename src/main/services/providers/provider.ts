@@ -1,10 +1,7 @@
 import {
-  KIND_RENDERERS,
-  RENDERER_BACKENDS,
-  isFolderAction,
   providerDescriptor,
+  type FolderAction,
   type LibraryAction,
-  type ProviderAction,
   type ProviderId,
   type ProviderStatus,
   type WallpaperKey,
@@ -18,22 +15,14 @@ import type {
   WallpaperOverrides,
 } from '@wallpaperx/contracts/wallpaper'
 import { Cause, Clock, Context, Effect, Fiber, Layer, Stream } from 'effect'
-import { BackendService } from '../backends/backend'
 import { DatabaseService } from '../database/database'
 import { InvalidationService } from '../invalidation'
 import { PlaylistService } from '../playlists/playlist'
 import { RemoteService } from '../remotes/remote'
-import { RendererService } from '../renderers/renderer'
 import { SettingsService } from '../settings'
 import { ProviderRejected, type IProvider } from './provider.interface'
 import * as tables from './provider.sql'
-import {
-  providerBackends,
-  providerSnapshots,
-  rendererBackends,
-  providerStatusChanged,
-  sortByTitle,
-} from './provider.utils'
+import { providerSnapshots, providerStatusChanged, sortByTitle } from './provider.utils'
 import { IndexCatalogProvider } from './index-catalog/index-catalog'
 import { LocalProvider } from './local/local'
 import { settingsFolders } from './local/local.utils'
@@ -74,14 +63,9 @@ export class ProviderService extends Context.Service<
     /**
      * The library, and every provider in `PROVIDER_DESCRIPTORS` as the Providers
      * section in Settings shows it: the status and wallpaper count of the ones
-     * this version has, and where each backend their kinds need stands: installed,
-     * how it would be installed here, and the install running for it. The first
-     * read of a launch does not wait for the backend checks, which start programs:
-     * while they run it answers the library alone, and announces
-     * `wallpaper.getWallpapers` once they end. Every later read waits for them.
-     * `wallpaperEngineShowing` adds awww's warning, as in `RendererService.detect`.
+     * this version has.
      */
-    readCatalog(options?: { wallpaperEngineShowing?: boolean }): Effect.Effect<Catalog>
+    readCatalog(): Effect.Effect<Catalog>
 
     /**
      * What the library holds on the wallpapers with these ids, in the order given:
@@ -116,14 +100,9 @@ export class ProviderService extends Context.Service<
     /**
      * `remove` takes wallpaper `id` out of its provider's library (for example,
      * Steam unsubscribes through the Steam remote; the local provider moves the
-     * file to the trash). Any other kind acts on provider `provider`: a folder
-     * action goes to the provider; install, reinstall and cancel go to a backend
-     * it uses, through the backend service: the named renderer's, when it draws
-     * one of the provider's kinds; the one installing for cancel; else the first
-     * missing or broken one the provider uses now, or for a reinstall the first
-     * one. A provider uses one backend today. Fails with `ProviderRejected`, in
-     * words the UI shows, when there is no such wallpaper or provider, or the
-     * provider refuses.
+     * file to the trash). A folder action goes to provider `provider`. Fails with
+     * `ProviderRejected`, in words the UI shows, when there is no such wallpaper or
+     * provider, or the provider refuses.
      */
     mutate(action: LibraryAction): Effect.Effect<MutationResult, ProviderRejected>
   }
@@ -131,7 +110,6 @@ export class ProviderService extends Context.Service<
   static readonly layer = Layer.effect(
     ProviderService,
     Effect.gen(function* () {
-      const backend = yield* BackendService
       const database = yield* DatabaseService
       const invalidation = yield* InvalidationService
       const playlist = yield* PlaylistService
@@ -140,8 +118,6 @@ export class ProviderService extends Context.Service<
       // Where reconcile passes run, so a pass outlives the read that asked for it
       const scope = yield* Effect.scope
 
-      const detect = (options?: { wallpaperEngineShowing?: boolean }) =>
-        RendererService.detectWith({ backend, settings }, options)
       const announce = () => invalidation.emit('wallpaper.getWallpapers')
 
       const lastSaved = database.run(tables.libraryOnDisk).pipe(Effect.orElseSucceed(() => []))
@@ -176,8 +152,6 @@ export class ProviderService extends Context.Service<
       // The scan each provider last answered with, once saved. A provider answers with the
       // same array while it remembers its scan, so an unchanged one is not compared again
       const savedScans = new Map<ProviderId, readonly Wallpaper[]>()
-      // Whether this launch has read the catalog: only the first read answers before the checks
-      let catalogRead = false
       // What each provider's status was after the last reconcile, to announce a change
       let statuses = new Map<ProviderId, ProviderStatus>()
 
@@ -292,40 +266,13 @@ export class ProviderService extends Context.Service<
         )
       })
 
-      const readCatalog = Effect.fn('ProviderService.readCatalog')(function* (
-        options: { wallpaperEngineShowing?: boolean } = {},
-      ) {
-        const first = !catalogRead
-        catalogRead = true
-        const library = yield* Effect.forkChild(readLibrary())
-        // In the layer's scope, so the checks outlive a first read that answers before them
-        const checks = yield* Effect.forkIn(
-          Effect.all([backend.query(rendererBackends()), detect(options)], {
-            concurrency: 'unbounded',
-          }),
-          scope,
-        )
-        if (first) {
-          const libraryFirst = yield* Effect.raceFirst(
-            Effect.as(Fiber.await(library), true),
-            Effect.as(Fiber.await(checks), false),
-          )
-          if (libraryFirst) {
-            yield* Effect.forkIn(Effect.andThen(Fiber.await(checks), Effect.sync(announce)), scope)
-            return { wallpapers: yield* Fiber.join(library), providers: [], renderers: [] }
-          }
-        }
-        const wallpapers = yield* Fiber.join(library)
-        const [backends, renderers] = yield* Fiber.join(checks)
+      const readCatalog = Effect.fn('ProviderService.readCatalog')(function* () {
+        const wallpapers = yield* readLibrary()
         const built = providers.map((provider) => ({
           id: provider.descriptor.id,
           status: provider.status(),
         }))
-        return {
-          wallpapers,
-          providers: providerSnapshots({ built, wallpapers, backends, renderers }),
-          renderers,
-        }
+        return { wallpapers, providers: providerSnapshots({ built, wallpapers }) }
       })
 
       // ── Acting on the library ────────────────────────────────────────────────
@@ -345,42 +292,18 @@ export class ProviderService extends Context.Service<
           return yield* provider.mutate({ kind: 'remove', id: parsed.id })
         })
 
-      const mutateProvider = (id: ProviderId, action: ProviderAction) =>
+      const changeFolders = ({
+        provider: id,
+        ...action
+      }: FolderAction & { provider: ProviderId }) =>
         Effect.gen(function* () {
-          const { label, kinds } = providerDescriptor(id)
           const provider = providerOf(id)
           if (!provider) {
-            return yield* new ProviderRejected({ message: `${label} is not in this version yet.` })
-          }
-          if (isFolderAction(action)) return yield* provider.mutate(action)
-          const { renderer } = action
-          if (renderer) {
-            if (!kinds.some((kind) => KIND_RENDERERS[kind].includes(renderer))) {
-              return yield* new ProviderRejected({ message: `${label} does not use ${renderer}.` })
-            }
-            return yield* backend.mutate({
-              kind: action.kind,
-              backend: RENDERER_BACKENDS[renderer],
-            })
-          }
-          const backends = providerBackends(id, yield* detect())
-          const states = yield* backend.query(backends)
-          const target =
-            action.kind === 'cancel'
-              ? backends.find(({ command }) => states.get(command)?.install?.state === 'running')
-              : (backends.find(({ command }) => {
-                  const state = states.get(command)
-                  return !state?.installed || Boolean(state.broken)
-                }) ?? (action.kind === 'reinstall' ? backends[0] : undefined))
-          if (!target) {
             return yield* new ProviderRejected({
-              message:
-                action.kind === 'cancel'
-                  ? `Nothing is being installed for ${label}.`
-                  : `Everything ${label} needs is installed.`,
+              message: `${providerDescriptor(id).label} is not in this version yet.`,
             })
           }
-          return yield* backend.mutate({ kind: action.kind, backend: target })
+          return yield* provider.mutate(action)
         })
 
       return ProviderService.of({
@@ -412,11 +335,8 @@ export class ProviderService extends Context.Service<
             database.run(tables.saveOverrides(id, overrides, now)),
           ),
 
-        mutate: (action) => {
-          if (action.kind === 'remove') return removeWallpaper(action.id)
-          const { provider, ...providerAction } = action
-          return mutateProvider(provider, providerAction)
-        },
+        mutate: (action) =>
+          action.kind === 'remove' ? removeWallpaper(action.id) : changeFolders(action),
       })
     }),
   )
