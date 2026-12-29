@@ -524,6 +524,32 @@ describe('which screens a command means', () => {
     timeout(20_000),
   )
 
+  it('starts the wallpaper asked for after what it leaves of the old one, which X11 needs', async () => {
+    await reset()
+    const [one, two] = MONITORS
+    const show = (screens: string[], wallpaper: number) =>
+      app.run(
+        services.supervisor.dispatch({
+          kind: 'show',
+          placements: [{ screens, item: item(wallpaper) }],
+        }),
+      )
+    await show([one, two], 0)
+    await show([one], 1)
+    const want = [
+      { screens: [two], wallpaper: 0, paused: false },
+      { screens: [one], wallpaper: 1, paused: false },
+    ]
+    expect(await settle(want)).toEqual(want)
+    const startedAt = (screen: string) => {
+      const pid = env.liveBackends().find(({ args }) => args.includes(screen))?.pid
+      // Field 22 of its stat, counted after the name
+      return Number(fs.readFileSync(`/proc/${pid}/stat`, 'utf8').split(') ')[1].split(' ')[19])
+    }
+    expect(startedAt(one)).toBeGreaterThan(startedAt(two))
+    await reset()
+  })
+
   it(
     'moves every screen into the one window when window mode turns on, and clears it when it turns off',
     async () => {

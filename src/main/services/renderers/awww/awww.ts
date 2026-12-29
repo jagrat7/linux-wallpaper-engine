@@ -85,7 +85,7 @@ export class AwwwRenderer implements IRenderer {
    * Draw `item` on each screen in `screens`, starting the daemon first if it is
    * not running. A daemon that cannot start, as on a desktop without a layer
    * shell, is `ExitedEarly`. A screen the client cannot draw on fails
-   * the start, and the screens drawn before it are released.
+   * the start, and every screen shows what it did before.
    */
   readonly start = Effect.fnUntraced(function* (
     this: AwwwRenderer,
@@ -169,21 +169,30 @@ export class AwwwRenderer implements IRenderer {
     if (this.closed) return yield* quitting()
     if (!launched.ok) return yield* new ExitedEarly({ message: launched.message })
 
-    const drawn: string[] = []
+    const { daemon } = launched
+    const drawn = new Map<string, string[]>()
     for (const screen of screens) {
       const args = awwwImgArgs(screen, file, resize, noCache)
       const addLine = this.deps.debugLog.open(screen, `${AWWW_COMMAND} ${args.join(' ')}`)
       const run = yield* this.runClient(args, addLine)
       if (this.closed) return yield* quitting()
       if (!run.ok) {
-        yield* this.release([...drawn, screen])
+        // `awww` changes nothing on the screen it fails on
+        for (const changed of drawn.keys()) {
+          const before = daemon.screens.has(changed) && daemon.drawn.get(changed)
+          if (before) yield* this.runClient(before)
+        }
+        yield* this.release([...drawn.keys(), screen].filter((each) => !daemon.screens.has(each)))
         return yield* new StartFailed({ message: run.message ?? 'awww could not draw it' })
       }
-      drawn.push(screen)
+      drawn.set(screen, args)
     }
 
-    for (const screen of screens) launched.daemon.screens.set(screen, onExit)
-    return screens.map((screen) => this.session(launched.daemon, screen, onExit))
+    for (const [screen, args] of drawn) {
+      daemon.screens.set(screen, onExit)
+      daemon.drawn.set(screen, args)
+    }
+    return screens.map((screen) => this.session(daemon, screen, onExit))
   })
 
   // ── The daemon ───────────────────────────────────────────────────────────
@@ -238,7 +247,7 @@ export class AwwwRenderer implements IRenderer {
         if (daemon) this.lose(daemon, killed)
       },
     })
-    daemon = { proc, screens: new Map(), output: [] }
+    daemon = { proc, screens: new Map(), drawn: new Map(), output: [] }
     const { output } = daemon
     proc.stderr?.on('data', (chunk: Buffer) => {
       const lines = chunk

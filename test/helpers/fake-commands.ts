@@ -187,7 +187,8 @@ const AWWW_NAMESPACE_OF_ARGS = [
  * (`awww.env`, one line a call). `img --help` prints `help`. Every other command
  * needs the daemon of its `--namespace` alive, or fails as the real one does
  * ("Socket file not found"). `img` refuses `--no-cache` when `help` lacks it,
- * with awww 0.12.1's message, and fails on an image path holding `exit-early`.
+ * with awww 0.12.1's message, and fails on an image path holding `exit-early` and on a
+ * screen with an `awww.fail.<screen>` file.
  * What each daemon shows is kept in `awww-daemon.<pid>.shown`, one
  * `<screen>\t<image>` line a draw and `<screen>\t-` a clear: read it with `awwwShown`.
  */
@@ -228,6 +229,7 @@ export const writeFakeAwww = (bin: FakeBin, help: string = BACKEND_HELP.awwwImgN
       `    ${refuseNoCache}`,
       '    image="${args[-1]}"',
       '    case "$image" in *exit-early*) echo "failed to decode image" >&2; exit 1;; esac',
+      `    if [ -e ${log}/"awww.fail.$outputs" ]; then echo "no such output" >&2; exit 1; fi`,
       `    for screen in \${outputs//,/ }; do printf '%s\\t%s\\n' "$screen" "$image" >> "$shown"; done`,
       '    ;;',
       `  clear) for screen in \${outputs//,/ }; do printf '%s\\t-\\n' "$screen" >> "$shown"; done ;;`,

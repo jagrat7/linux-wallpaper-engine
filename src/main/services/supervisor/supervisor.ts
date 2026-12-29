@@ -184,6 +184,15 @@ export class SupervisorService extends Context.Service<
         yield* clearIdle([...placed, ...cleared], fallback)
 
         const result: ShowResult = { shown: [], failed: [], pauseFailed: [] }
+        // Screens that only lose their neighbours start again first: on X11 the backend started last
+        // owns the desktop's background. `retire` handles those that cannot
+        for (const session of before) {
+          const rest = screensOf(session).filter(
+            (screen) => !placed.has(screen) && !cleared.includes(screen),
+          )
+          const item = rest[0] && entries.get(rest[0])?.item
+          if (item) yield* startOn({ screens: rest, item }, { ...result, failed: [] })
+        }
         const started = yield* Effect.forEach(list, (placement) => startOn(placement, result), {
           concurrency: 'unbounded',
         })

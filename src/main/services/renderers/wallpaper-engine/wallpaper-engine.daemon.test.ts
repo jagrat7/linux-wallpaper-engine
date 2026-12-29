@@ -204,11 +204,35 @@ describe('a wallpaper that fails', () => {
   })
 })
 
+it('still brings the others back when a wallpaper crashes the daemon as it is put back', async () => {
+  const [one, two] = SCREENS
+  await show([one], GOOD[0])
+  await show([two], GOOD[1])
+  const crashes = path.join(folderOf(GOOD[0]), 'backend-crashes')
+  fs.writeFileSync(crashes, '')
+  try {
+    await show([one], CRASHING)
+    await waitFor(
+      () => liveDaemons(env.bin),
+      (live) => live.length === 1 && two in live[0].screens,
+    )
+    expect(shown()).toEqual({ [two]: folderOf(GOOD[1]) })
+    expect(screensNow()).toEqual([two])
+  } finally {
+    fs.rmSync(crashes)
+  }
+})
+
 it('starts a daemon that dies once more, then gives up on its screens', async () => {
   const [one, two] = SCREENS
   await show([one, two], GOOD[0])
   const first = daemon().pid
+  // It dies with a command unread, which resets the connection
+  process.kill(first, 'SIGSTOP')
+  const paused = dispatch('pause', [one])
+  await new Promise((resolve) => setTimeout(resolve, 100))
   process.kill(first, 'SIGKILL')
+  await paused
   await waitFor(
     () => liveDaemons(env.bin),
     (live) => live.length === 1 && Object.keys(live[0].screens).length === 2,

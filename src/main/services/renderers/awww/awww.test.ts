@@ -17,6 +17,7 @@ import {
 } from '@wallpaperx/provider-setup/provider-state'
 import { rendererProblem, rendererSetup } from '@wallpaperx/provider-setup/renderer-setup'
 import { WINDOW_SCREEN, type ScreenItem } from '@wallpaperx/contracts/wallpaper'
+import { AWWW_RELEASE_GRACE_MS } from './awww.utils'
 import { bootApp, onInvalidate, type TestApp } from '#test/helpers/app'
 import { params, timeout } from '#test/helpers/arbitraries'
 import {
@@ -750,6 +751,22 @@ describe('awww', () => {
     expect(engines()).toEqual(engine)
     await waitFor(awwwScreens, (shown) => shown[screen] === '-' || shown[screen] === undefined)
     expect(awwwScreens()[other]).toBe(targetOf(4))
+    await reset()
+  })
+
+  it('puts the old images back when a new one fails', async () => {
+    await reset()
+    const [first, second] = SCREENS
+    await show([first], ITEMS[2])
+    await show([second], ITEMS[5])
+    expect((await show([first, second], EXIT_EARLY)).shown).toEqual([])
+    const lost = path.join(env.bin.logDir, `awww.fail.${second}`)
+    fs.writeFileSync(lost, '')
+    expect((await show([first, second], ITEMS[4])).shown).toEqual([])
+    fs.rmSync(lost)
+    // Past the grace a cleared screen gets
+    await new Promise((resolve) => setTimeout(resolve, AWWW_RELEASE_GRACE_MS + 200))
+    expect(awwwScreens()).toMatchObject({ [first]: targetOf(2), [second]: targetOf(5) })
     await reset()
   })
 

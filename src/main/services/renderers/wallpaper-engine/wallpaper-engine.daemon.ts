@@ -287,7 +287,10 @@ export class EngineDaemon {
     this.running = running
     const { proc, socket, pending } = running
     socket.unref()
-    createInterface({ input: socket }).on('line', (text) => {
+    const lines = createInterface({ input: socket })
+    // It passes the socket's errors on, and `close` below handles them
+    lines.on('error', () => undefined)
+    lines.on('line', (text) => {
       const line = parseLine(text)
       const waiting = line?.id === undefined ? undefined : pending.get(line.id)
       if (!line || !waiting || line.status === 'accepted') return
@@ -329,7 +332,7 @@ export class EngineDaemon {
     if (this.closed || this.screens.size === 0) return
     const recover = Effect.gen({ self: this }, function* () {
       // A `show` that was waiting may have started it already, for its own screens only
-      if (this.closed) return
+      if (this.closed || this.screens.size === 0) return
       const now = yield* Clock.currentTimeMillis
       const again = !crashedLoading && now - this.lastCrash < DAEMON_CRASH_WINDOW_MS
       if (!crashedLoading) this.lastCrash = now
@@ -353,6 +356,8 @@ export class EngineDaemon {
     for (const screens of groups.values()) {
       const shown = this.screens.get(screens[0])
       if (!shown) continue
+      // One of them crashed it, so the next recovery shows the rest
+      if (!this.running) return
       yield* this.load(screens, shown.wallpaperId, shown.args).pipe(
         Effect.catch(() => Effect.sync(() => this.forget(screens))),
       )
