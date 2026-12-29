@@ -103,7 +103,12 @@ export class EngineDaemon {
             yield* this.command(change.cmd, { ...change.args, screens: [screen] })
           }
         }
-        if (reload.length > 0) yield* this.load(reload, wallpaperId, args)
+        if (reload.length > 0) {
+          yield* this.load(reload, wallpaperId, args).pipe(
+            // Nothing else to draw, so the daemon goes too
+            Effect.tapError(() => (this.screens.size === 0 ? this.stop : Effect.void)),
+          )
+        }
         // Another renderer may draw there, and is stopped once this answers
         const fresh = reload.filter((screen) => !this.screens.has(screen))
         if (fresh.length > 0) yield* this.untilCovered(fresh)
