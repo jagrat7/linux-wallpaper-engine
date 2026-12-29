@@ -26,15 +26,18 @@ import {
 import { movableParticlePoints } from '@wallpaperx/maker-particles'
 import { changeEffect, changeLayer, layerCovers } from './maker'
 import { cameraRest, changeCameraPath } from './maker-space'
+import { pathHandles, pathProperty } from '@wallpaperx/maker-path'
 
-type Owner = Pick<MakerEffectInstance, 'tracks' | 'animations'>
+export type Owner = Pick<MakerEffectInstance, 'tracks' | 'animations'>
 
 // A 2D layer's place on the canvas, which a 3D scene has none of
 const onItself = ({ effect, property }: Channel) =>
   effect !== undefined ||
-  !['origin', 'angles', 'scale', 'parallaxDepth', 'pathprogress'].includes(property)
+  !['origin', 'angles', 'scale', 'parallaxDepth', 'pathprogress', 'pathdeformprogress'].includes(
+    property,
+  )
 
-interface Channel {
+export interface Channel {
   owner: Owner
   property: string
   propertyLabel: string
@@ -77,8 +80,7 @@ export function channels(
   { space = false, path, own, canDrawParticles = false }: Shown = {},
 ): Channel[] {
   const result: Channel[] = []
-  if (!layer || layer.kind === 'sound' || layer.kind === 'path' || layer.kind === 'kept')
-    return result
+  if (!layer || layer.kind === 'sound' || layer.kind === 'kept') return result
   function add(
     owner:
       | (Owner & Pick<MakerLayer, 'bindings'>)
@@ -118,6 +120,17 @@ export function channels(
     })
   }
   const unit = { min: 0, max: 1, step: 0.01 }
+  if (layer.kind === 'path') {
+    layer.points.forEach((point, index) => {
+      const name = `Point ${index + 1}`
+      add(layer, pathProperty(point.id, 'position'), name, point.position, { step: 1 })
+      if (point.mode !== 'Mirror' && point.mode !== 'Independent') return
+      const { incoming, outgoing } = pathHandles(layer, index)
+      add(layer, pathProperty(point.id, 'incoming'), `${name} in`, incoming, { step: 1 })
+      add(layer, pathProperty(point.id, 'outgoing'), `${name} out`, outgoing, { step: 1 })
+    })
+    return result
+  }
   const fov = { min: 1, max: 179, step: 0.1 }
   const shot = layer.kind === 'camera' && layer.paths.find(({ id }) => id === path)
   if (shot) {
@@ -185,7 +198,9 @@ export function channels(
   const placed = !layerCovers(layer)
   if (!placed) {
     // Its look and its effects follow
-  } else if (layer.follow) add(layer, 'pathprogress', 'Path progress', layer.follow.progress, unit)
+  } else if ('bend' in layer && layer.bend)
+    add(layer, 'pathdeformprogress', 'Path progress', layer.bend.progress, unit)
+  else if (layer.follow) add(layer, 'pathprogress', 'Path progress', layer.follow.progress, unit)
   else if (layer.kind !== 'particle' || canAnimateLayers)
     add(layer, 'origin', 'Position', layer.origin, { step: 1 })
   if (layer.kind === 'text') {
@@ -194,14 +209,12 @@ export function channels(
   }
   if (canAnimateLayers && (layer.kind === 'text' || layer.kind === 'solid')) {
     add(layer, 'scale', 'Scale', layer.scale ?? [1, 1], { min: 0.01, step: 0.01 })
-    if (!layer.follow?.align)
-      add(layer, 'angles', 'Rotation (°)', layer.rotation ?? 0, { step: 1 }, 2)
+    add(layer, 'angles', 'Rotation (°)', layer.rotation ?? 0, { step: 1 }, 2)
     add(layer, 'alpha', 'Opacity', layer.alpha ?? 1, unit)
   }
   if (layer.kind === 'group' || layer.kind === 'particle') {
     add(layer, 'scale', 'Scale', layer.scale ?? [1, 1], { min: 0.01, step: 0.01 })
-    if (!layer.follow?.align)
-      add(layer, 'angles', 'Rotation (°)', layer.rotation ?? 0, { step: 1 }, 2)
+    add(layer, 'angles', 'Rotation (°)', layer.rotation ?? 0, { step: 1 }, 2)
     if (layer.kind === 'group') return result
     add(layer, 'parallaxDepth', 'Parallax', layer.parallaxDepth ?? [1, 1])
     for (const { field, label } of MAKER_PARTICLE_VALUES) {
@@ -215,9 +228,10 @@ export function channels(
     return result
   }
   if (layer.kind === 'image') {
-    if (placed) add(layer, 'scale', 'Scale', layer.scale)
-    if (placed && !layer.follow?.align)
+    if (placed) {
+      add(layer, 'scale', 'Scale', layer.scale)
       add(layer, 'angles', 'Rotation (°)', layer.rotation ?? 0, { step: 1 }, 2)
+    }
     add(layer, 'alpha', 'Opacity', layer.alpha ?? 1, unit)
     if (canAnimateLayers)
       add(layer, 'brightness', 'Brightness', layer.brightness ?? 1, { min: 0, step: 0.01 })
@@ -254,7 +268,7 @@ export function channels(
   return result
 }
 
-function changeOwner(
+export function changeOwner(
   document: MakerDocument,
   layerId: number,
   channel: Channel,
@@ -268,9 +282,7 @@ function changeOwner(
     })
   return channel.effect === undefined
     ? changeLayer(document, layerId, (layer) =>
-        layer.kind === 'sound' || layer.kind === 'path' || layer.kind === 'kept'
-          ? layer
-          : { ...layer, ...update(layer) },
+        layer.kind === 'sound' || layer.kind === 'kept' ? layer : { ...layer, ...update(layer) },
       )
     : changeEffect(document, layerId, channel.effect, (effect) => ({
         ...effect,
@@ -319,7 +331,7 @@ export function linkTargets(options: Channel[], channel: Channel) {
   return [...targets.values()]
 }
 
-function groupOf(owner: Owner, property: string) {
+export function groupOf(owner: Owner, property: string) {
   return owner.animations?.[property]?.parent ?? property
 }
 

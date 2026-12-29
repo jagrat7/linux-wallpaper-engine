@@ -27,7 +27,7 @@ The full list from the December 2026 parity review: open items first, then partl
 | 17 | Groups (move several layers together) | [x] Done in #239, with hiding in #235 and #242 |
 | 18 | Composition layers (apply an effect to several layers at once) | [x] Done in #244 and #245. Known limits: clicking a layer inside a composition selects the composition, and its blend mode mixes with its own contents rather than with what's behind it. |
 | 19 | More user setting types (dropdown, text box) | [x] Done in #237 and #241 |
-| 20 | Paths and path-following | [x] Create draws editable cubic paths, supports handles, reverse, close/open, path transforms, follower alignment and progress animation. Linux 1.4 receives baked position channels. Wallpaper Engine export keeps native path links. |
+| 20 | Paths and path-following | [x] Create draws editable cubic paths, supports handles, reverse, close/open, path transforms, follower alignment, offset and progress animation, keys on its points, and bending pictures, solids and captions along it. A renderer that lists `paths` evaluates them itself; 1.4 receives baked position channels. Wallpaper Engine export keeps native path links. |
 | 21 | Animated GIF and TGA imports | [x] GIFs are composited into a TEXS0003 sprite sheet and play in the live renderer. TGA files are decoded through three.js and imported as PNG pixels. |
 | 22 | Flag template and native export | [x] New projects include a Flag template. File → Export for Wallpaper Engine writes an independent native project with no maker.json. |
 | 23 | 3D scenes | [x] A 3D template, cameras and camera paths, lighting, state machines, sprites and materials; see [3D scenes](#3d-scenes). Workshop publishing is left out: since 2.9, uploads made outside Wallpaper Engine get the uploader banned. |
@@ -48,7 +48,24 @@ Fixes made along the way: layer Y positions now match the renderer (#240), and t
 
 The **Path** asset adds a native path object. Its points use the same Auto, Mirror, Independent and Corner modes as Wallpaper Engine. The scene overlay edits positions and handles directly, while the inspector adds and removes points, reverses or closes the curve, and changes sampling quality. A picture, solid, caption, particle or group can follow a path when it has no parent or position script. Progress is the same 0–1 property channel used by the Global timeline. **Align to path** turns the layer along the tangent. Removing the animation leaves the follower at its first pose; detaching leaves that pose and removes only path-owned keys.
 
-The Linux renderer currently does not evaluate Wallpaper Engine's `pathsource` relation. Create therefore retains the editable relation in `maker.json` and samples position and rotation keys into `scene.json` when saving for Linux. A native export passes through `pathsource`, `pathfollow`, `pathalign` and `pathprogress` instead. Native linear keys disable their Bézier handles, matching the 2.9 editor.
+The follower's own position becomes its **Offset** from the path. As in Wallpaper Engine 2.9 the path carries what follows it like a group does, so turning or scaling the path turns and scales the follower too.
+
+**Bend along path** lays a picture, solid or caption along the curve instead: at a fixed length, stretched from the start, or revealed. Captions can also place whole characters or words. Width, length, a soft end, and sliding in or out past an open path's ends are the same fields Wallpaper Engine saves. A layer inside a group and a puppet can't bend here.
+
+**Animate path** keys the path's own points and handles. With the timeline open, dragging a point keys it at the playhead. All points of a path share one clock.
+
+A renderer that lists `paths` under "Scene animation features" in `--help` evaluates all of this (`Render/Objects/PathCurve.cpp`, `CPath.cpp`, `PathStrip.cpp`), and Create saves the native fields for it. For an older one, saving still samples the follower's position and rotation into `scene.json`, along the shape the path starts with; bent layers are drawn flat there, and the inspector says so. A native export always has the native fields. `packages/maker-path` and the renderer follow the same rules, read from `wallpaper64.exe` 2.9.74:
+
+| Rule | Read from |
+|---|---|
+| Handles of an automatic point | `FUN_140295890` |
+| Curves split until flat enough for `pathquality` | `FUN_140295470`, `FUN_1402978a0` |
+| Position and heading by distance; a closed path wraps, an open one stops at its ends | `FUN_140298070` |
+| The stretch of path a bent layer covers | `FUN_140297f90` |
+| Revealing with a soft end | `FUN_140249990` |
+| Characters and words along a path | `FUN_1401c1040` |
+
+A caption laid out by characters or words shows no effects or opaque background in our renderer.
 
 Animated GIF imports use WebCodecs to composite each frame, then write one atlas with a `TEXS0003` frame table. The original frame durations remain in the texture. The editor marks the layer as a sprite sheet and the renderer's `SPRITESHEET` material combo plays it. TGA imports are decoded in the renderer process through three.js's `TGALoader` and stored as ordinary PNG/TEX pixels.
 
@@ -112,6 +129,10 @@ New animations loop over 60 frames at 30 fps. With a renderer advertising `wrapl
 Pictures support position, scale, rotation, opacity, tint, visibility, parallax depth (while camera parallax is on) and active effect values. Solids support position, tint, visibility and parallax depth. Moving a layer or group offsets its whole path. The eye hides a layer even when it has visibility keys. A user property binding takes precedence. Captions support position, size and color. Groups support position, scale and rotation, and the canvas shows, picks and drags their layers where the first frame puts them. Particles support position, scale, rotation, parallax depth, every number and color in their settings, and the control points of a system edited in Create. Scrubbing changes the settings but does not rewind the particles. As in the editor's menu, a caption's words and font cannot be keyed. Caption color and particle position need a renderer that lists `layer-keyframes`. So does brightness. Cursor Ripple's settings can be keyed too, but its ripples build on the frames before, so scrubbing changes the settings while the ripples keep moving.
 
 Choose an animated sibling under **Clock** to combine properties on one layer or effect. Editing timing through any member updates them all. Independent detaches a property and keeps the current timing. Each property keeps its own values, handles and Relative setting. The saved scene has reciprocal `parent` and `children` references by property key and the same timing on every member, as in the [editor](editor-ui.md#scenescript-and-property-animations).
+
+**Shared clocks** put properties of several layers on one animation. Pick **New shared clock** under Clock, then choose it on any other layer. Changing its length, rate or mode changes it for all of them. They are saved as the scene's `globalanimations`, as in 2.9, with a copy of the timing on each property for renderers that don't list `global-animations`. A smooth loop, Mirror and Once work as before, and **Time of day** goes through the frames once a day.
+
+**All keyframes** shows every keyed channel of the layer in a row of its own. Click keys, Shift-click more or drag a box around them, then drag them all, remove them, or make them straight or smooth. They stop where one would leave its animation or land on a key that stays.
 
 **Events** name a frame of an animation. Type a name to add one at the current frame. When the animation passes it, the renderer calls [`animationEvent(event, value)`](https://docs.wallpaperengine.io/en/scene/scenescript/reference/event/animationEvent.html) in every script on the same layer, and what the function returns becomes that script's property. Linked properties keep their events on the parent. Events need a renderer that lists `animation-events`, and they do nothing until a script listens. The live preview samples values instead of running the animation, so events run only in the saved wallpaper. If several cycles pass in one frame, an event runs once.
 
@@ -273,19 +294,36 @@ Still open:
 
 **Create → Scripts** lists every property that takes a script: those of layers, groups, sounds and particles, active effects and whether they are shown, and the scene options. **Test scripts** plays the draft from a temporary copy of the project, with its own `localStorage`. Its console lists errors and `console.log` output, each linked to its property. Nothing is saved until **Save scripts**, which is one undo step. Clearing a script detaches it.
 
-The code field is CodeMirror, loaded with the dialog. Its completions follow the types in Wallpaper Engine's own `ui/dist/monaco/autocomplete/lib.sceneScript.d.ts`, read from the user's install because the file carries no licence to ship it (`src/renderer/components/maker/scene-script-api.ts`). Without that file only JavaScript's own names are completed. It suggests the whole Wallpaper Engine API, part of which our renderer lacks: a layer has its scripted properties, `size` and `getTextureAnimation`, but not `getParent`, `getEffect` or `getAnimation`. A test reports those as errors.
+The code field is CodeMirror, loaded with the dialog. Its completions follow the types in Wallpaper Engine's own `ui/dist/monaco/autocomplete/lib.sceneScript.d.ts`, read from the user's install because the file carries no licence to ship it (`src/renderer/components/maker/scene-script-api.ts`). Without that file only JavaScript's own names are completed. It suggests the whole Wallpaper Engine API; [what the renderer runs of it](#what-the-renderer-runs) is listed below, and a test reports the rest as errors.
 
-A test also reports what a script declares with `createScriptProperties`, and the editor shows a control for each value. Changing one restarts a running test. Only changed values are saved.
+A test also reports what a script declares with `createScriptProperties`, and the editor shows a control for each value. Changing one restarts a running test. Only changed values are saved. The button beside a value shows it in the wallpaper's settings: a user property then drives it, saved as `{ user, value }` in `scriptproperties`.
 
 Scripts are kept in `maker.json` and written to `scene.json` as `{ value, script, scriptproperties }`, next to a user binding if the property has one (`src/main/utils/maker-scripts.ts`).
 
 The renderer runs scripts in `Scripting/ScriptEngine.cpp`. On v1.3.3 and older, scripts on effects, brightness, groups, sounds and scene options do nothing, and script settings and `console.log` output do not reach the editor.
 
-Still open:
+### What the renderer runs
 
-- The script API our renderer lacks, such as `thisLayer.getEffect`. The editor suggests it, and a test reports an error.
-- Driving a declared value from a user property. Wallpaper Engine allows it.
-- HDR, and HDR bloom's scatter, iterations, threshold and smoothing. The renderer reads them once.
+A renderer that lists `scene-script` has the API of Wallpaper Engine 2.9.74's `lib.sceneScript.d.ts`, as far as it applies to what it draws. The script side is `Scripting/resources/scene-api.js`, and `SceneBridge.cpp` reaches the scene for it. Older renderers have a layer's own properties, `size` and `getTextureAnimation`.
+
+| Part | Runs | Doesn't |
+|---|---|---|
+| Layers | Lasting objects that keep a script's own fields; every property the renderer reads, `getParent`, `setParent`, `getChildren`, `getTransformMatrix`, `rotateObjectSpace`, `lookAt` and its variants | Attachments of puppets. `perspective` and `copybackground` can't be changed |
+| `thisScene` | `getLayer`, `getLayerByID`, `enumerateLayers`, `getLayerIndex`, `sortLayer`, `createLayer`, `duplicateLayer`, `destroyLayer`, `getInitialLayerConfig`, `getAnimation`, all scene options including HDR and HDR bloom | |
+| Camera | `getCameraTransforms`, `setCameraTransforms` with zoom, in 2D and 3D. Camera layers show the scene from their place, zoom and `fov`; `getActiveCamera`, `setActiveCamera`, and `cameraEvent` when one takes over or stops | Camera paths, the list of moves inside a camera layer. The two installed scenes with a camera layer have none |
+| Effects | `getEffect`, `getEffectCount`, `getMaterial`, shader values the scene doesn't set, `visible` | `executeMaterialFunction` |
+| Animations | `getAnimation` on layers, materials and the scene; play, pause, stop, rate, frame, events | |
+| Animation layers | Puppets and 3D models: reading, `createAnimationLayer`, `playSingleAnimation`, `destroyAnimationLayer`, ended callbacks | State machines, blend parameters, blend shapes, bones |
+| Textures | `getTextureAnimation` with rate, stop and join; `getVideoTexture` | |
+| Sound, particles | play, pause, stop, `isPlaying` | `emitParticles` |
+| `engine` | `animate`, timers, `registerAsset`, `userProperties`, `screenResolution`, `canvasSize`, device checks, audio buffers (mono), `openUserShortcut` | |
+| `localStorage` | Both locations, with the 100,000-byte limit | Each location is kept once per wallpaper, not per screen |
+| Modules | `WEMath`, `WEColor`, `WEVector`, checked against Wallpaper Engine's own files | |
+| Events | `init`, `update`, `destroy`, `resizeScreen`, `applyUserProperties`, `applyGeneralSettings`, cursor events through `solid` and `disablepropagation`, `animationEvent`, `cameraEvent` for a camera that starts or stops, media events | `cameraEvent` for paths |
+
+Media colours come from the cover's most common colours. Wallpaper Engine's own way of picking them wasn't read, so they can differ from its.
+
+A script names files as they were in its own asset. Publishing moves the files of a Workshop asset to `models/workshop/<id>/`, so names that aren't found are looked for where the files of the script's layer are.
 
 ## Text layout
 
@@ -317,7 +355,7 @@ Font effects are part of the text object, not layer effects, and any of them tur
 
 A text with effects or a blend mode is drawn into a layer of its own, `padding` pixels larger than the text on each side, and that layer goes through the same effect passes as a picture's (`FUN_140254d80`, `FUN_140253e50`). The layer starts as a see-through copy of what is behind the text (`composelayer_clearalpha.json`), or cleared to `backgroundcolor` with an opaque background (`FUN_140253d10`). Both the text into the layer and the layer into the scene use plain translucent blending (`0x140099eb0`, `0x140254660`), so half see-through text gets fainter once it has an effect.
 
-Still missing, in the editor and the renderer: `backgroundbrightness`, which only HDR scenes use. The renderer does not kern. The editor has no switch for `msdf` alone, as it can't scale a caption.
+Wallpaper Engine 2.9 shapes text with HarfBuzz (`FUN_1401bd2f0`), and the renderer takes the kerning between characters from it. Characters are still placed one by one, so ligatures and scripts whose letters join are not shaped. `backgroundbrightness` multiplies the background's colour in HDR scenes only (`FUN_140288bf0`); the renderer reads it, from scripts too, and the editor has no field for it. The editor has no switch for `msdf` alone, as it can't scale a caption.
 
 ## User settings
 

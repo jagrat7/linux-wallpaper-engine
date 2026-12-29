@@ -26,7 +26,7 @@ import {
   type MakerSnapshot,
   type MakerPaint,
 } from '@wallpaperx/contracts/maker'
-import { followedPath } from '@wallpaperx/maker-path'
+import { usedPath } from '@wallpaperx/maker-path'
 import { addPath, removePoint } from '@/lib/maker-paths'
 import { ErrorMessage } from '@/components/error-message'
 import {
@@ -173,6 +173,8 @@ export function MakerEditor({
   const [point, pickPoint] = useState(0)
   const [dock, setDock] = useState<Dock | null>(null)
   const timeline = dock === 'timeline'
+  // Where the timeline is while a path is selected, whose points can then be dragged at that frame
+  const [playhead, setPlayhead] = useState(0)
   const openDock = (next: Dock | null) => {
     if (timeline || next === 'timeline') space.seek(0)
     // A path is only looked along while the timeline is open
@@ -246,7 +248,7 @@ export function MakerEditor({
     select(id, nextPart)
   }
 
-  const path = selected?.kind === 'path' ? selected : selected && followedPath(document, selected)
+  const path = selected?.kind === 'path' ? selected : selected && usedPath(document, selected)
   const index = path ? Math.min(point, path.points.length - 1) : 0
   const editingPath =
     !!path && path.id === selected?.id && pathEdit === path.id && !path.locked && !view.clean
@@ -576,6 +578,7 @@ export function MakerEditor({
         index,
         pick: pickPoint,
         timeline: () => openDock('timeline'),
+        supported: snapshot.canUsePaths,
       }}
     >
       <SpaceContext value={{ view: space, timeline: () => openDock('timeline') }}>
@@ -658,6 +661,7 @@ export function MakerEditor({
                       document={document}
                       selected={typeof part === 'number' ? part : selected?.id}
                       canTest={snapshot.canStream && snapshot.canRunEvents && isElectronRenderer()}
+                      followsHdr={snapshot.canUseSceneApi}
                       change={change}
                     />
                     <IconButton
@@ -755,7 +759,11 @@ export function MakerEditor({
                   }}
                   scene={
                     <div className="scrollbar-styled min-h-0 flex-1 overflow-y-auto px-3 pt-3 pb-3">
-                      <SceneSettings document={document} change={change} />
+                      <SceneSettings
+                        document={document}
+                        change={change}
+                        followsHdr={snapshot.canUseSceneApi}
+                      />
                     </div>
                   }
                   count={document.layers.length}
@@ -796,6 +804,8 @@ export function MakerEditor({
                         change={change}
                         path={space.camera?.id === selected?.id ? space.path?.id : undefined}
                         seek={space.seek}
+                        showPathAt={setPlayhead}
+                        canShare={snapshot.canShareAnimations}
                         canWrapLoop={snapshot.canWrapLoop}
                         canAnimateLayers={snapshot.canAnimateLayers}
                         canDrawParticles={snapshot.canDrawParticles}
@@ -830,8 +840,20 @@ export function MakerEditor({
                       {(busy) =>
                         // Hiding the panel shows the wallpaper as it will look, with nothing drawn over it
                         !view.clean &&
-                        (!timeline || document.space || space.look) &&
-                        (masks.painter && !palette ? (
+                        (timeline && !document.space && !space.look ? (
+                          selected?.kind === 'path' &&
+                          snapshot.canUsePaths && (
+                            <PathOverlay
+                              path={selected}
+                              document={document}
+                              change={change}
+                              editing={!selected.locked}
+                              index={index}
+                              pick={pickPoint}
+                              seconds={playhead}
+                            />
+                          )
+                        ) : masks.painter && !palette ? (
                           <>
                             {document.space && (
                               <SpaceOverlay

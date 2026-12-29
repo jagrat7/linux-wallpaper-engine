@@ -461,6 +461,9 @@ void main() {
       canPlayMedia: false,
       canDrawSpace: false,
       canPlayMotion: false,
+      canUsePaths: false,
+      canUseSceneApi: false,
+      canShareAnimations: false,
       projects: [],
     })
     const body = JSON.stringify({ document: own({}), files: draft })

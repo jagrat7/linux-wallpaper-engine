@@ -1,10 +1,17 @@
 import { describe, expect, it } from 'vite-plus/test'
-import type { MakerDocument, MakerLayer } from '@wallpaperx/contracts/maker'
+import type { MakerDocument, MakerLayer, MakerPath } from '@wallpaperx/contracts/maker'
 import { DEFAULT_TIMING } from '@wallpaperx/contracts/maker-animation'
 import { bindDocument, buildProject } from '../../main/utils/maker-project'
 import { removeLayer } from './maker'
 import { pasteTransform } from './maker-layers'
-import { animateFollower, setFollower, stopFollower } from './maker-paths'
+import {
+  animateProgress,
+  appendPoint,
+  removePoint,
+  reversePath,
+  setFollower,
+  stopProgress,
+} from './maker-paths'
 
 const base = { visible: true, origin: [0, 0] as [number, number] }
 const path = {
@@ -63,9 +70,9 @@ describe('a layer that follows a path', () => {
   })
 
   it('stays at the start of a reversed animation once that is removed', () => {
-    const reversed = animateFollower({ ...solid, follow }, timing, true, true)
+    const reversed = animateProgress({ ...solid, follow }, 'pathprogress', timing, true, true)
     if (reversed.kind !== 'solid') throw new Error('Not a solid')
-    expect(stopFollower(reversed).follow?.progress).toBe(1)
+    expect(stopProgress(reversed, 'pathprogress').follow?.progress).toBe(1)
   })
 
   it('keeps the events that fit and the linked clocks when its animation is replaced', () => {
@@ -80,7 +87,7 @@ describe('a layer that follows a path', () => {
       },
     } satisfies MakerLayer
     const next = { ...timing, length: 60 }
-    const after = animateFollower(before, next, false, true)
+    const after = animateProgress(before, 'pathprogress', next, false, true)
     expect('animations' in after && after.animations).toEqual({
       pathprogress: { timing: next, events: [event(30)] },
       alpha: { timing: next, parent: 'pathprogress', events: undefined },
@@ -88,32 +95,40 @@ describe('a layer that follows a path', () => {
     })
   })
 
-  it.each(['pathprogress', 'alpha'])(
-    'cuts linked keys off where a shorter animation ends, with %s leading',
-    (root) => {
+  it.each([
+    ['pathprogress', 'pathprogress'],
+    ['pathprogress', 'alpha'],
+    ['pathdeformprogress', 'pathdeformprogress'],
+    ['pathdeformprogress', 'alpha'],
+  ] as const)(
+    'cuts keys linked to a shorter %s off where it ends, with %s leading',
+    (path, root) => {
       const parent = (property: string) => (property === root ? {} : { parent: root })
       const fade = [
         { frame: 0, value: 0, linear: true },
         { frame: 80, value: 1, linear: true },
         { frame: 100, value: 0, linear: true },
       ]
-      const after = animateFollower(
+      const after = animateProgress(
         {
           ...solid,
-          follow,
+          ...(path === 'pathprogress'
+            ? { follow }
+            : { bend: { source: 1, mode: 'fixed' as const, progress: 0 } }),
           tracks: { 'alpha.0': fade, 'color.0': fade },
           animations: {
-            pathprogress: { timing, ...parent('pathprogress') },
+            [path]: { timing, ...parent(path) },
             alpha: { timing, ...parent('alpha') },
             color: { timing },
           },
         },
+        path,
         { ...timing, length: 60 },
         false,
         true,
       )
       expect('tracks' in after && after.tracks).toEqual({
-        'pathprogress.0': [
+        [`${path}.0`]: [
           { frame: 0, value: 0, linear: true },
           { frame: 60, value: 1, linear: true },
         ],
@@ -161,4 +176,55 @@ describe('a layer that follows a path', () => {
 it('pastes the size of one path onto another', () => {
   const wide = { ...path, id: 9, scale: [2, 3] as [number, number] }
   expect(pasteTransform(scene(wide), path, wide).layers[0]).toMatchObject({ scale: [2, 3] })
+})
+
+describe('a path whose points have keys', () => {
+  const at = (value: number) => [{ frame: 0, value }]
+  const animated: MakerPath = {
+    ...path,
+    points: [
+      { id: 1, mode: 'Independent', position: [0, 0], incoming: [-10, 0], outgoing: [30, 5] },
+      ...path.points.slice(1),
+      { id: 3, mode: 'Corner', position: [300, 0] },
+    ],
+    tracks: { 'point3_position.0': at(1), 'point1_outgoing.0': at(2), 'point2_position.0': at(3) },
+    animations: {
+      point3_position: { timing, events: [{ name: 'turn', frame: 5 }] },
+      point1_outgoing: { timing, parent: 'point3_position' },
+      point2_position: { timing, parent: 'point3_position' },
+    },
+  }
+
+  it('loses the keys of a removed point, so the next one starts without them', () => {
+    const shorter = removePoint(animated, 2)
+    const again = appendPoint(shorter, [400, 0])
+    expect(again.points.at(-1)?.id).toBe(3)
+    expect(Object.keys(again.tracks ?? {})).toEqual(['point1_outgoing.0', 'point2_position.0'])
+    // The clock the others shared stays, led by one of them
+    expect(again.animations).toEqual({
+      point1_outgoing: { timing, parent: undefined, events: [{ name: 'turn', frame: 5 }] },
+      point2_position: { timing, parent: 'point1_outgoing' },
+    })
+  })
+
+  it('swaps keyed handles along with the others when reversed', () => {
+    const back = reversePath(animated)
+    expect(back.points.at(-1)).toMatchObject({ incoming: [30, 5], outgoing: [-10, 0] })
+    expect(back.tracks).toHaveProperty(['point1_incoming.0'])
+    expect(reversePath(back)).toEqual(animated)
+  })
+})
+
+it('leaves a bent layer where it was for a renderer that cannot bend it', () => {
+  const bend = { source: 1, mode: 'fixed', progress: 0.5 } as const
+  const document = scene({ ...solid, origin: [500, 80], bend })
+  const saved = (format: 'linux' | 'paths') => {
+    const file = buildProject(document, undefined, format).files.find(
+      ({ path }) => path === 'scene.json',
+    )
+    return JSON.parse(String(file?.data)).objects[1]
+  }
+  expect(saved('linux').origin).toBe('500.00000 1000.00000 0.00000')
+  expect(saved('linux')).not.toHaveProperty('pathdeform')
+  expect(saved('paths')).toMatchObject({ pathdeform: true, origin: '0.00000 0.00000 0.00000' })
 })

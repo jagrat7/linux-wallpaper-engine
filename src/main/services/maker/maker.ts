@@ -121,19 +121,21 @@ export class MakerService extends Context.Service<
           installed: state?.installed ?? false,
           accepts,
           canAnimateModels: accepts.includes('--check-model'),
+          canUsePaths: accepts.includes('paths'),
         }
       })
 
       const snapshot = Effect.gen(function* () {
         const found = yield* install
-        const [{ installed, accepts, canAnimateModels }, encoders, projects] = yield* Effect.all(
-          [
-            engine,
-            Effect.promise(ffmpegEncoders),
-            files.withPermit(Effect.promise(async () => (found ? readProjects(found.root) : []))),
-          ],
-          { concurrency: 'unbounded' },
-        )
+        const [{ installed, accepts, canAnimateModels, canUsePaths }, encoders, projects] =
+          yield* Effect.all(
+            [
+              engine,
+              Effect.promise(ffmpegEncoders),
+              files.withPermit(Effect.promise(async () => (found ? readProjects(found.root) : []))),
+            ],
+            { concurrency: 'unbounded' },
+          )
         return {
           install: found,
           canRender: installed,
@@ -151,6 +153,9 @@ export class MakerService extends Context.Service<
           canPlayMedia: accepts.includes('scene-media'),
           canDrawSpace: accepts.includes('camera-layers'),
           canPlayMotion: accepts.includes('state-machines'),
+          canUsePaths,
+          canUseSceneApi: accepts.includes('scene-script'),
+          canShareAnimations: accepts.includes('global-animations'),
           projects,
         } satisfies MakerSnapshot
       })
@@ -179,11 +184,10 @@ export class MakerService extends Context.Service<
             const found = yield* fromPromise(() => findEffects(action.folder, assetsDir))
             return { success: true, found } satisfies MakerResult
           }
-          // Only a model asks what the renderer can do, as that takes running it
-          const { canAnimateModels } =
-            action.kind === 'addModel' ? yield* engine : { canAnimateModels: false }
+          // What goes into scene.json depends on what the renderer can play
+          const renderer = yield* engine
           const result = yield* files.withPermit(
-            fromPromise(() => writeAction(action, root, assetsDir, canAnimateModels)),
+            fromPromise(() => writeAction(action, root, assetsDir, renderer)),
           )
           if (result.success && (action.kind === 'create' || action.kind === 'delete')) {
             invalidation.emit('wallpaper.getWallpapers')

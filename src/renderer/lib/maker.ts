@@ -1,10 +1,11 @@
-import { followedPath, followPose } from '@wallpaperx/maker-path'
+import { followPose, offsetFollower, samplePath, usedPath } from '@wallpaperx/maker-path'
 import { gifSheet, targa } from './maker-images'
 import { newParticleSystem } from './maker-particles'
-import { detachPath } from './maker-paths'
+import { detachPath, pathAtStart, setBend } from './maker-paths'
 import { curveKeys, sampleKeys } from '@wallpaperx/contracts/maker-animation'
 import {
   MAKER_EFFECTS,
+  MAKER_HDR_OPTIONS,
   MAKER_FONTS,
   MAKER_LAYER_IMAGES,
   MAKER_MEDIA_EXTENSIONS,
@@ -141,8 +142,19 @@ export const titleFromFile = (fileName: string): string =>
 export const inOrder = <T extends { id: number }>(items: T[], ids: string[]): T[] =>
   ids.flatMap((id) => items.find((item) => String(item.id) === id) ?? [])
 
-const without = <V>(record: Record<string, V> | undefined, key: string): Record<string, V> =>
+export const without = <V>(record: Record<string, V> | undefined, key: string): Record<string, V> =>
   Object.fromEntries(Object.entries(record ?? {}).filter(([entry]) => entry !== key))
+
+type ScriptOwner = Pick<MakerSceneSettings, 'scriptBindings'>
+
+/** Everything that can have scripts: the scene, the layers and their effects. */
+const scriptOwners = ({ scene, layers }: MakerDocument): ScriptOwner[] => [
+  ...(scene ? [scene] : []),
+  ...layers.flatMap((layer) => [layer, ...makerLayerEffects(layer)]),
+]
+
+const boundNames = (scriptBindings: MakerSceneSettings['scriptBindings']) =>
+  Object.values(scriptBindings ?? {}).flatMap(Object.values<string>)
 
 /** The dropdown choice a binding is for. */
 export const bindingCondition = (binding: MakerBinding): string | undefined =>
@@ -163,7 +175,10 @@ export const pruneProperties = (document: MakerDocument): MakerDocument => {
   // A web page reads its settings itself, so nothing here says which it uses
   if (document.media) return document
   const bindings = documentBindings(document)
-  const bound = new Set(bindings.map(makerBindingName))
+  const scripted = new Set(
+    scriptOwners(document).flatMap(({ scriptBindings }) => boundNames(scriptBindings)),
+  )
+  const bound = new Set([...bindings.map(makerBindingName), ...scripted])
   const kept = new Set(document.source?.properties)
   const chosen = (name: string, value: string) =>
     bindings.some(
@@ -174,7 +189,8 @@ export const pruneProperties = (document: MakerDocument): MakerDocument => {
     properties: document.properties.flatMap((property) => {
       if (property.standalone || kept.has(property.name)) return [property]
       if (!bound.has(property.name)) return []
-      if (property.type !== 'combo') return [property]
+      // A script's dropdown has the choices the script declares, whether or not anything shows for them
+      if (property.type !== 'combo' || scripted.has(property.name)) return [property]
       const options = property.options?.filter(({ value }) => chosen(property.name, value)) ?? []
       const value = options.some((option) => option.value === property.value)
         ? property.value
@@ -352,7 +368,7 @@ export function setLayerGroup(
     !canGroup(document, layer) ||
     !canContain(document, parent, id) ||
     layerLocked(document, layer) ||
-    followedPath(document, layer)
+    usedPath(document, layer)
   )
     return document
   const next = regroup(document, id, parent)
@@ -361,10 +377,11 @@ export function setLayerGroup(
 
 /** Removes a layer; a removed group's layers stay where they are. */
 export function removeLayer(document: MakerDocument, id: number): MakerDocument {
-  // What follows a removed path stays where it was on it
-  const free = document.layers
-    .filter((layer) => 'follow' in layer && layer.follow?.source === id)
-    .reduce((current, layer) => detachPath(current, layer.id), document)
+  // What follows a removed path stays where it was on it, and what bends along it lies flat again
+  const free = document.layers.reduce((current, layer) => {
+    if ('follow' in layer && layer.follow?.source === id) return detachPath(current, layer.id)
+    return 'bend' in layer && layer.bend?.source === id ? setBend(current, layer.id) : current
+  }, document)
   const freed = free.layers
     .filter((layer) => layerGroup(layer) === id)
     .reduce((current, layer) => regroup(current, layer.id, undefined), free)
@@ -411,8 +428,10 @@ function startValue(
 
 /** A layer at the start of its animation, still in its group's space. */
 export function firstPose(layer: MakerLayer, document?: MakerDocument): MakerLayer {
-  const path = document && followedPath(document, layer)
-  if (path) layer = followPose(path, layer, 0)
+  const path = document && pathAtStart(document, layer)
+  if (path && 'bend' in layer && layer.bend)
+    layer = { ...layer, origin: samplePath(path, 0.5).origin }
+  else if (path) layer = followPose(path, layer, 0)
   if (!('tracks' in layer) || !layer.tracks) return layer
   const first = (field: string, base: number) => startValue(layer, field, base)
   const origin: [number, number] = [
@@ -486,7 +505,12 @@ export function moveLayer(
   origin: readonly [number, number],
 ): MakerDocument {
   const layer = document.layers.find((candidate) => candidate.id === id)
-  if (!layer || layerLocked(document, layer) || followedPath(document, layer)) return document
+  if (!layer || layerLocked(document, layer)) return document
+  if (usedPath(document, layer)) {
+    const path = pathAtStart(document, layer)
+    if (!path || ('bend' in layer && layer.bend)) return document
+    return changeLayer(document, id, (item) => offsetFollower(path, item, [origin[0], origin[1]]))
+  }
   const start = firstPose(layer, document).origin
   const free = canLeaveCanvas(document, layer)
   const dx = placeOnAxis(origin[0], start[0], document.width, free) - start[0]
@@ -838,7 +862,7 @@ export const moveBone = (
   })
 
 // The string a user property stores for a value: project.json keeps bools as 1 and 0
-const propertyValue = (value: MakerValue) =>
+export const propertyValue = (value: MakerValue) =>
   typeof value === 'boolean' ? (value ? '1' : '0') : String(value)
 
 // Values and bindings live on an effect or on the scene; an owner reads and changes them
@@ -929,7 +953,7 @@ function toggleOwnerBinding<S extends MakerSceneSettings>(
     value: propertyValue(makerEffectValue(owner.settings, property)),
     ...(property.control === 'slider'
       ? { type: 'slider', min: property.min, max: property.max, step: property.step }
-      : { type: 'color' }),
+      : { type: property.control === 'bool' ? 'bool' : 'color' }),
   }
   const next = owner.change(document, (settings) => ({
     ...settings,
@@ -986,19 +1010,14 @@ export const setMaterialBlending = (
     blending: blending === 'translucent' ? undefined : blending,
   }))
 
-// Scene options the renderer reads only as plain numbers, so a user property cannot drive them
-const UNBINDABLE = new Set([
-  'bloomhdriterations',
-  'bloomhdrscatter',
-  'bloomhdrthreshold',
-  'bloomhdrfeather',
-])
-
-/** Whether a property can be handed to a user property: sliders and colours can, with exceptions. */
-export const isBindable = (property: MakerEffectProperty) =>
+/**
+ * Whether a property can be handed to a user property: sliders and colours can, and HDR. Its options
+ * need a renderer that follows them (`followsHdr`).
+ */
+export const isBindable = (property: MakerEffectProperty, followsHdr = false) =>
   property.target === 'value' &&
-  (property.control === 'slider' || property.control === 'color') &&
-  !UNBINDABLE.has(property.key)
+  (property.control === 'slider' || property.control === 'color' || property.key === 'hdr') &&
+  (followsHdr || !MAKER_HDR_OPTIONS.includes(property.key))
 
 /** Exposes an effect property as a user property, or takes it back; see `toggleOwnerBinding`. */
 export const toggleBinding = (
@@ -1024,9 +1043,24 @@ export const toggleSceneBinding = (
 
 /** Takes a user property out of the wallpaper's settings, unbinding whatever drove it. */
 export function removeUserProperty(document: MakerDocument, name: string): MakerDocument {
-  const unbind = <T extends { bindings?: Record<string, MakerBinding> }>(owner: T): T =>
-    owner.bindings &&
-    Object.values(owner.bindings).some((bound) => makerBindingName(bound) === name)
+  const unbindScripts = <T extends ScriptOwner>(owner: T): T =>
+    boundNames(owner.scriptBindings).includes(name)
+      ? {
+          ...owner,
+          scriptBindings: Object.fromEntries(
+            Object.entries(owner.scriptBindings ?? {}).map(([key, bound]) => [
+              key,
+              Object.fromEntries(Object.entries(bound).filter(([, user]) => user !== name)),
+            ]),
+          ),
+        }
+      : owner
+  const unbind = <T extends ScriptOwner & { bindings?: Record<string, MakerBinding> }>(
+    layer: T,
+  ): T => {
+    const owner = unbindScripts(layer)
+    return owner.bindings &&
+      Object.values(owner.bindings).some((bound) => makerBindingName(bound) === name)
       ? {
           ...owner,
           bindings: Object.fromEntries(
@@ -1034,6 +1068,7 @@ export function removeUserProperty(document: MakerDocument, name: string): Maker
           ),
         }
       : owner
+  }
   return pruneProperties({
     ...document,
     properties: document.properties.filter((property) => property.name !== name),

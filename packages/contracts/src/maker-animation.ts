@@ -4,7 +4,8 @@ export const MakerTiming = Schema.Struct({
   fps: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 120 })),
   length: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 36000 })),
   wraploop: Schema.optional(Schema.Boolean),
-  mode: Schema.Literals(['loop', 'mirror', 'single']),
+  /** `timeofday` goes through the frames once a day, whatever the frame rate. */
+  mode: Schema.Literals(['loop', 'mirror', 'single', 'timeofday']),
 })
 export type MakerTiming = typeof MakerTiming.Type
 export const DEFAULT_TIMING: MakerTiming = { fps: 30, length: 60, mode: 'loop' }
@@ -31,14 +32,24 @@ const Animation = Schema.Struct({
   relative: Schema.optional(Schema.Boolean),
   /** A sibling property on the same layer or effect. Children keep a copy of its timing. */
   parent: Schema.optional(Schema.NonEmptyString),
+  /** An animation of the document that several layers share. Members keep a copy of its timing. */
+  shared: Schema.optional(Schema.Int),
   /** Frames that call `animationEvent` in the layer's scripts. Linked properties keep them on the parent. */
   events: Schema.optional(Schema.Array(AnimationEvent)),
 })
 export type MakerAnimation = typeof Animation.Type
 export const MakerAnimations = Schema.Record(Schema.String, Animation)
 
+/** One clock for properties of several layers, which Wallpaper Engine calls a global animation. */
+export const MakerSharedAnimation = Schema.Struct({
+  id: Schema.Int.check(Schema.isGreaterThan(0)),
+  name: Schema.NonEmptyString,
+  timing: MakerTiming,
+})
+export type MakerSharedAnimation = typeof MakerSharedAnimation.Type
+
 export function playbackFrame(elapsed: number, { length, mode }: MakerTiming) {
-  if (mode === 'single') return Math.min(length, elapsed)
+  if (mode === 'single' || mode === 'timeofday') return Math.min(length, elapsed)
   if (mode === 'loop') return elapsed % length
   return length - Math.abs((elapsed % (2 * length)) - length)
 }

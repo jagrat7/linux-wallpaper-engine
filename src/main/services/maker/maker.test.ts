@@ -242,6 +242,9 @@ describe('MakerService', () => {
       canRunEvents: true,
       canDrawSpace: false,
       canPlayMotion: false,
+      canUsePaths: false,
+      canUseSceneApi: false,
+      canShareAnimations: false,
       projects: [{ id: ID, path: project, document: { title: 'Dusk' } }],
     })
     fs.rmSync(broken, { recursive: true })

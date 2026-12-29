@@ -50,6 +50,7 @@ import {
 import { cn, hexToPropertyColor, propertyColorToHex } from '@/lib/utils'
 import { BoneSettings } from './bone-settings'
 import { EffectSettings } from './effect-settings'
+import { BendSettings } from './bend-settings'
 import { FollowSettings } from './follow-settings'
 import { MaterialSettings } from './material-settings'
 import { MotionEditor } from './motion-editor'
@@ -204,7 +205,10 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
       )}
       {layer.kind === 'path' && <PathSettings path={layer} change={change} />}
       {isMakerLayerTurnable(layer) && !locked && (
-        <FollowSettings layer={layer} document={document} change={change} />
+        <>
+          <FollowSettings layer={layer} document={document} change={change} />
+          <BendSettings layer={layer} document={document} change={change} />
+        </>
       )}
       {canHaveBones(layer) && <BoneSettings layer={layer} change={change} />}
       {rig && (
@@ -237,7 +241,6 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
             if (field === 'brightness') return layer.kind === 'image'
             // In a 3D scene it turns on three axes under Position
             if (document.space) return false
-            if (field === 'rotation' && layer.follow?.align) return false
             return !locked
           }).map(({ field, label, initial, ...range }) => {
             const value = numbers[field] ?? initial

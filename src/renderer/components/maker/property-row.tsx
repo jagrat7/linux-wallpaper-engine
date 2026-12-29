@@ -24,6 +24,8 @@ interface PropertyRowProps {
   /** Steps of one drag or typed value undo together under this key. */
   group: string
   /** Keeps the expose toggle's slot when this row has none, so controls line up with rows that do. */
+  /** Whether the renderer can change HDR and its bloom while the wallpaper runs. */
+  followsHdr?: boolean
   padTrailing: boolean
   /** Shown in place of the expose toggle, for a value the wallpaper's settings cannot hold. */
   trailing?: ReactNode
@@ -39,6 +41,7 @@ export function PropertyRow({
   group,
   padTrailing,
   trailing,
+  followsHdr,
 }: PropertyRowProps) {
   const changed = Object.hasOwn(settings.values, property.key)
   return (
@@ -49,7 +52,7 @@ export function PropertyRow({
       stacked={property.control === 'vector' && property.size > 2}
       onReset={changed ? () => change((document) => set(document, property.default)) : undefined}
       trailing={
-        isBindable(property) ? (
+        isBindable(property, followsHdr) ? (
           <ExposeToggle
             label={property.label}
             exposed={Boolean(settings.bindings?.[property.key])}

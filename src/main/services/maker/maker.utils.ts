@@ -19,6 +19,7 @@ import {
   type MakerLayer,
   type MakerPaint,
   type MakerResult,
+  type MakerSnapshot,
 } from '@wallpaperx/contracts/maker'
 import {
   MAKER_PREVIEW_FILE,
@@ -276,11 +277,16 @@ async function withPicture(action: CreateAction): Promise<CreateInput> {
   return { kind, title, image: { name: path.basename(picture), data } }
 }
 
+/** What the installed Lovely can do; see `MakerSnapshot`. */
+export type MakerRenderer = Pick<MakerSnapshot, 'canAnimateModels' | 'canUsePaths'>
+const savedFormat = ({ canUsePaths }: MakerRenderer) => (canUsePaths ? 'paths' : 'linux')
+
 /** Reserves a fresh folder. A failed import must never leave a half-built project in Create. */
 async function createProject(
   requested: CreateAction,
   root: string,
   assetsDir: string,
+  renderer: MakerRenderer,
 ): Promise<MakerResult> {
   const action = await withPicture(requested)
   const native = 'from' in action && action.format === 'native'
@@ -360,7 +366,7 @@ async function createProject(
     }
     await writeProject(
       dir,
-      buildProject(document, undefined, native ? 'native' : 'linux', opened),
+      buildProject(document, undefined, native ? 'native' : savedFormat(renderer), opened),
       assetsDir,
     )
     if (native) return { success: true, exported: dir }
@@ -383,10 +389,9 @@ export const writeAction = async (
   action: Exclude<MakerAction, { kind: 'preview' | 'findEffects' }>,
   root: string,
   assetsDir: string,
-  /** Whether Lovely does; see `MakerSnapshot`. */
-  canAnimateModels: boolean,
+  renderer: MakerRenderer,
 ): Promise<MakerResult> => {
-  if (action.kind === 'create') return createProject(action, root, assetsDir)
+  if (action.kind === 'create') return createProject(action, root, assetsDir, renderer)
 
   const dir = path.join(root, action.id)
   await fs.access(path.join(dir, MAKER_DOCUMENT_FILE))
@@ -410,7 +415,7 @@ export const writeAction = async (
   const write = async (document: MakerDocument) =>
     writeProject(
       dir,
-      buildProject(document, undefined, 'linux', await readOriginal(dir, document)),
+      buildProject(document, undefined, savedFormat(renderer), await readOriginal(dir, document)),
       assetsDir,
     )
   // The document on disk with one more layer on top
@@ -484,7 +489,7 @@ export const writeAction = async (
       video: true,
     }))
   } else if (action.kind === 'addModel') {
-    const added = await addModel(dir, action, assetsDir, canAnimateModels)
+    const added = await addModel(dir, action, assetsDir, renderer.canAnimateModels)
     if ('models' in added) return { success: true, models: added.models }
     await addLayer(added.layer, action.ownSize)
     return { success: true, project: await readProject(action.id, dir), note: added.note }

@@ -4,6 +4,7 @@ import { SelectControl } from '@/components/settings/controls/select-control'
 import { Switch } from '@/components/ui/switch'
 import { Input } from '@/components/ui/input'
 import { hexToPropertyColor, propertyColorToHex } from '@/lib/utils'
+import { ExposeToggle } from './expose-toggle'
 import { InspectorRow } from './inspector-row'
 import type { ScriptValues } from './scene-scripts'
 import { ValueSlider } from './value-slider'
@@ -13,10 +14,15 @@ export function ScriptControls({
   controls,
   values,
   change,
+  exposed,
+  expose,
 }: {
   controls: ScriptControl[]
   values: ScriptValues
   change: (values: ScriptValues) => void
+  /** Whether the wallpaper's settings show a value, by its name. */
+  exposed: (name: string) => boolean
+  expose: (control: ScriptControl, on: boolean) => void
 }) {
   return (
     <div className="scrollbar-styled grid max-h-32 shrink-0 grid-cols-2 gap-x-5 overflow-y-auto">
@@ -25,13 +31,28 @@ export function ScriptControls({
         const changed = Object.hasOwn(values, name)
         const value = changed ? values[name] : control.value
         const set = (next: MakerValue) => change({ ...values, [name]: next })
+        // The user's setting needs a value to start from, so it goes back to the script's own
+        const shown = exposed(name)
+        const resettable = shown ? value !== control.value : changed
         const reset = () => {
+          if (shown) return set(control.value)
           const next = { ...values }
           delete next[name]
           change(next)
         }
         return (
-          <InspectorRow key={name} label={label} onReset={changed ? reset : undefined}>
+          <InspectorRow
+            key={name}
+            label={label}
+            onReset={resettable ? reset : undefined}
+            trailing={
+              <ExposeToggle
+                label={label}
+                exposed={shown}
+                onToggle={() => expose(control, !shown)}
+              />
+            }
+          >
             {(labelledBy) => {
               switch (control.kind) {
                 case 'bool':

@@ -1,9 +1,10 @@
 import { useRef, type PointerEvent } from 'react'
 import type { MakerDocument, MakerPath, MakerPathPoint } from '@wallpaperx/contracts/maker'
-import { pathHandles, pathPoint, pathSegments } from '@wallpaperx/maker-path'
+import { DEFAULT_TIMING } from '@wallpaperx/contracts/maker-animation'
+import { pathAt, pathHandles, pathPoint, pathSegments } from '@wallpaperx/maker-path'
 import type { MakerChange } from '@/hooks/use-maker-editor'
 import { changeLayer, sceneZoom, unzoomPoint } from '@/lib/maker'
-import { appendPoint, movePathHandle } from '@/lib/maker-paths'
+import { appendPoint, keyPathPoint, movePathHandle } from '@/lib/maker-paths'
 import { cn } from '@/lib/utils'
 
 type Part = 'position' | 'incoming' | 'outgoing'
@@ -11,19 +12,24 @@ type Part = 'position' | 'incoming' | 'outgoing'
 /** The curve shares its control points, transform and camera with the exported animation. */
 export function PathOverlay({
   document,
-  path,
+  path: still,
   change,
   editing,
   index,
   pick,
+  seconds,
 }: {
   document: MakerDocument
   path: MakerPath
+  /** Set while the timeline is open: the path shows as it is then, and dragging a point keys it. */
+  seconds?: number
   editing: boolean
   index: number
   pick: (index: number) => void
   change: MakerChange
 }) {
+  const path =
+    seconds === undefined ? still : pathAt(still, seconds, document.timing ?? DEFAULT_TIMING)
   const drag = useRef<{ index: number; part: Part } | null>(null)
   const zoom = sceneZoom(document)
   const { width, height } = document
@@ -73,7 +79,7 @@ export function PathOverlay({
           pick(index)
           drag.current = { index, part }
         } else {
-          if (path.points.length >= 512) return
+          if (path.points.length >= 512 || seconds !== undefined) return
           const position = at(event)
           const index = path.points.length
           changePath((item) => appendPoint(item, position), `point:${path.id}:${index}`)
@@ -87,13 +93,15 @@ export function PathOverlay({
         const { index, part } = drag.current
         const position = at(event)
         changePath((item) => {
-          const point = item.points[index]
+          const point = (seconds === undefined ? item : path).points[index]
           if (!point) return item
-          if (part !== 'position')
-            return movePathHandle(item, index, part, [
-              position[0] - point.position[0],
-              position[1] - point.position[1],
-            ])
+          const offset: MakerPathPoint['position'] = [
+            position[0] - point.position[0],
+            position[1] - point.position[1],
+          ]
+          if (seconds !== undefined)
+            return keyPathPoint(item, index, part, part === 'position' ? position : offset, seconds)
+          if (part !== 'position') return movePathHandle(item, index, part, offset)
           return { ...item, points: item.points.toSpliced(index, 1, { ...point, position }) }
         }, `point:${path.id}:${index}`)
       }}
@@ -126,6 +134,8 @@ export function PathOverlay({
         />
         {editing &&
           selected.mode !== 'Corner' &&
+          // The timeline keys the handles that were set by hand; automatic ones follow the points
+          (seconds === undefined || selected.mode !== 'Auto') &&
           (['incoming', 'outgoing'] as const).map((part) => {
             if (
               !path.closed &&
