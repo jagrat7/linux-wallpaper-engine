@@ -49,11 +49,11 @@
 }:
 stdenv.mkDerivation (finalAttrs: {
   pname = "lovely";
-  version = "1.5.0";
+  version = "1.5.1";
 
   src = fetchurl {
     url = "https://github.com/jagrat7/lovely/releases/download/v${finalAttrs.version}/lovely-${finalAttrs.version}-linux-x86_64.tar.gz";
-    hash = "sha256-Vav7fflw5SCbLX9hE0BR691ZBS7xc6xFABaUD42fH3U=";
+    hash = "sha256-al0Kk4L+V+PKJUH08OT6sh5KSKdtmDpQDaB0L+LO9wM=";
   };
 
   nativeBuildInputs = [ autoPatchelfHook ];
