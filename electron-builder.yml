@@ -84,8 +84,14 @@ deb:
     - libpulse0
     - libgl1
     - libegl1
+    - libxcb-shape0
 
 rpm:
+  # At level 9, the default, xz runs out of memory on the engine's size with many cores, and
+  # rpmbuild then writes a cut-off package without an error
+  fpm:
+    - --rpm-compression-level
+    - '6'
   depends:
     - gtk3
     - libnotify

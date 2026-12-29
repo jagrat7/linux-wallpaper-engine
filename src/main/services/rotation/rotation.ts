@@ -235,7 +235,7 @@ export class RotationService extends Context.Service<
        * wait, a waiting one waits for the rest, a paused one waits for resume. A
        * failure counts, saves the next item and retries after a pause. After a full
        * cycle of failures the rotation ends, or keeps its row for a later launch
-       * when it is the backend that is missing or unusable.
+       * when it is the engine that does not run.
        */
       const settle = ({ state, delay, overrides }: Resolved, outcome: Outcome, by: Direction = 1) =>
         Effect.gen(function* () {
@@ -361,7 +361,7 @@ export class RotationService extends Context.Service<
 
       /**
        * Shows each saved rotation in `states` in one `show`, then starts its fiber.
-       * With `starting`, a missing or unusable backend undoes the start, and the
+       * With `starting`, an engine that does not run undoes the start, and the
        * user is told, whatever else the playlist holds.
        */
       const apply = (

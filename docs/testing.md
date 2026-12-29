@@ -264,7 +264,7 @@ In CI, download the `bombadil-attempt-<n>` artifact and run the same commands on
 When rebasing onto this PR:
 
 1. **Keep** unit tests that use no mocks. **Replace** a test that mocks a service (`vi.mock`, `vi.fn`, `vi.spyOn`) with one on the real service through `bootApp`, in the same file next to the code.
-2. **Do not test the internals of `WallpaperService` or `WorkshopService`.** Test through `SupervisorService`, `WallpaperEngineRenderer`, `DatabaseService`, `PlaylistService`, `SteamProvider`, `SystemThemeService`, `CompatibilityService`, or the pure utils and contracts.
+2. **Do not test the internals of `WallpaperService` or `WorkshopService`.** Test through `SupervisorService`, `RendererService`, `DatabaseService`, `PlaylistService`, `SteamProvider`, `SystemThemeService`, `CompatibilityService`, or the pure utils and contracts.
 
    ```ts
    env.stub('pacman', [
