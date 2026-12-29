@@ -198,9 +198,9 @@ describe('MakerService', () => {
       canRender: true,
       canStream: true,
       canEditLive: true,
-      canWrapLoop: false,
-      canAnimateLayers: false,
-      canRunEvents: false,
+      canWrapLoop: true,
+      canAnimateLayers: true,
+      canRunEvents: true,
       projects: [{ id: ID, path: project, document: { title: 'Dusk' } }],
     })
     fs.rmSync(broken, { recursive: true })
@@ -364,6 +364,13 @@ describe('MakerService', () => {
       app.run(maker.mutate({ kind: 'addModel', id: ID, path: file, model }))
     const read = (file: string) => fs.readFileSync(path.join(project, file))
     const json = (file: string) => JSON.parse(read(file).toString())
+    const engine = path.join(env.bin.binDir, 'linux-wallpaperengine')
+    /** Runs `use` with the engine as up to 1.4.0, which can't say whether it draws a model. */
+    const onOlderEngine = async <A>(use: () => Promise<A>): Promise<A> => {
+      const current = fs.readFileSync(engine, 'utf8')
+      fs.writeFileSync(engine, current.replace('--check-model <file>', ''))
+      return use().finally(() => fs.writeFileSync(engine, current))
+    }
     beforeEach(() => {
       fs.rmSync(source, { recursive: true, force: true })
       const shaders = path.join(env.steam.assetsDir, 'shaders')
@@ -543,11 +550,17 @@ describe('MakerService', () => {
     it('makes a moving 3D model of an FBX file, or a still one for an older renderer', async () => {
       // A bar that bends in the middle, made in Blender
       const fbx = fileURLToPath(new URL('./fixtures/bend.fbx', import.meta.url))
-      expect(await add(fbx)).toMatchObject({ success: true })
+      expect(await onOlderEngine(() => add(fbx))).toMatchObject({ success: true })
       const [, still] = json('maker.json').layers
       expect(still).toMatchObject({ kind: 'model', name: 'bend' })
       expect(still).not.toHaveProperty('rig')
       expect(read('models/bend.mdl').toString('latin1', 0, 8)).toBe('MDLV0019')
+
+      expect(await add(fbx)).toMatchObject({ success: true })
+      expect(json('maker.json').layers[2]).toMatchObject({
+        kind: 'model',
+        rig: { clips: [{ frames: 30 }] },
+      })
 
       const { model } = await readModelScene(fbx, fs.readFileSync(fbx), async () => null, true)
       expect(readMdl(writeMdl(model))).toMatchObject({
@@ -596,16 +609,11 @@ describe('MakerService', () => {
     })
 
     it('asks a newer renderer about other formats, and plays a 3D model’s animations', async () => {
-      const engine = path.join(env.bin.binDir, 'linux-wallpaperengine')
       const old = fs.readFileSync(engine, 'utf8')
       const upgrade = (answer: string) =>
         fs.writeFileSync(
           engine,
-          old.replace(
-            '\n',
-            `\nif [ "$1" = --check-model ]; then ${answer}; fi\n` +
-              `if [ "$*" = --help ]; then echo '  --check-model <file>  Checks a model.'; fi\n`,
-          ),
+          old.replace('\n', `\nif [ "$1" = --check-model ]; then ${answer}; fi\n`),
         )
       writeMaterial(source, 'sign', [0, 255, 0], 8, 'generic4')
       const flat = writeModelFile(source, 'flat.mdl', squareMdl('materials/sign.json', 2, 0x9))
@@ -655,7 +663,8 @@ describe('MakerService', () => {
         ['same.mdl', squareMdl('materials/background.json', 2), /already has a different/],
       ]
       for (const [name, data, error] of cases) {
-        expect(await add(writeModelFile(source, name, data)), name).toEqual({
+        const file = writeModelFile(source, name, data)
+        expect(await onOlderEngine(() => add(file)), name).toEqual({
           success: false,
           error: expect.stringMatching(error),
         })

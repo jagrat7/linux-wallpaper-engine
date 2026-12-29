@@ -62,7 +62,15 @@ const CHMOD = ['/usr/bin/chmod', '/bin/chmod'].find((file) => fs.existsSync(file
 const RM = ['/usr/bin/rm', '/bin/rm'].find((file) => fs.existsSync(file)) ?? 'rm'
 
 // The optional flags our fork's help lists, which the help of every engine here prints
-const ENGINE_ACCEPTS = ['--headless', '--frame-stream', '--properties-file']
+const ENGINE_ACCEPTS = [
+  '--headless',
+  '--frame-stream',
+  '--properties-file',
+  '--check-model',
+  'wraploop',
+  'layer-keyframes',
+  'animation-events',
+]
 // Prints the real help, which lists every flag the app passes
 const HEALTHY = `${printText(BACKEND_HELP.engine)}\nexit 0`
 const LOADER_ERRORS = [

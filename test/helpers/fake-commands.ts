@@ -47,7 +47,7 @@ const fixture = (name: string) =>
 
 /**
  * What a backend prints for the help the app reads (`Backend.requires.helpArgs`):
- * `linux-wallpaperengine --help` as our fork's 1.2.0 release prints it, listing
+ * `linux-wallpaperengine --help` as our fork's 1.5.0 release prints it, listing
  * every flag the renderer and the maker pass, and `engineUpstream` as upstream's
  * `ApplicationContext.cpp` (read 2026-10-28) prints it, without `--headless` and
  * `--frame-stream`; `awww img --help` as clap prints it, from awww 0.12.1, and
@@ -103,6 +103,7 @@ export const printText = (text: string): string => `cat <<'LWE_TEXT_END'\n${text
  * that written to stderr, and one holding `backend-exits` dies after writing it.
  * `--help` prints the real help (`BACKEND_HELP.engine`) and exits, as the real one
  * does, so the app's check of its version passes and never leaves a backend running.
+ * `--check-model` says every file is a model it can draw.
  *
  * With `real`, the path of a real linux-wallpaperengine, it records its argv the
  * same way and then becomes that program, with the same pid and run marker, and
@@ -117,6 +118,7 @@ export const writeFakeBackend = (bin: FakeBin, real?: string): string =>
         ? [
             `if [ "$*" = --help ]; then ${printText(BACKEND_HELP.engine)}\nexit 0; fi`,
             `if [ "$*" = --version ]; then printf '%s\\n' ${quote(WALLPAPER_ENGINE_BACKEND.requires?.since ?? '')}; exit 0; fi`,
+            'if [ "$1" = --check-model ]; then echo model; exit 0; fi',
           ]
         : []),
       `printf '%s\\0' "$@" $'\\x1e' > ${quote(bin.logDir)}/backend.$$.args`,
