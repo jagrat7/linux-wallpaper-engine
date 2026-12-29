@@ -2,14 +2,19 @@ import { useCallback, useState } from 'react'
 import { type Wallpaper } from '../wallpaper-card'
 import { WallpaperSettings } from './wallpaper-settings'
 import { useAtomSet } from '@effect/atom-react'
+import { Paintbrush } from 'lucide-react'
+import { LoadingButton } from '@/components/loading-button'
 import { rpcMutation } from '@/lib/rpc'
 import { ApplyButton } from '../apply-button'
 import { WallpaperDetailsShell } from './wallpaper-details-shell'
+import { QuickEffectsButton } from './quick-effects-button'
 import { CompatibilitySection } from './compatibility-section'
 import { wallpaperKey } from '@wallpaperx/wallpaper-key'
 import { ErrorMessage } from '@/components/error-message'
 import { UnsubscribeButton } from '@/components/workshop/unsubscribe-button'
 import { addUnsubscribedWorkshopIdAtom } from '@/contexts/atoms/workshop-atoms'
+import { useCreateProject } from '@/hooks/use-create-project'
+import { canOpenWallpaper } from '@/lib/wallpaper-source'
 import type { WallpaperActions } from '@/hooks/use-wallpaper-actions'
 import { KIND_CAPABILITIES } from '@wallpaperx/contracts/wallpaper'
 
@@ -37,6 +42,8 @@ export function WallpaperDetails({
   const canUnsubscribe = !!wallpaper.workshopId
   const addUnsubscribedWorkshopId = useAtomSet(addUnsubscribedWorkshopIdAtom)
   const remove = useAtomSet(removeAtom, { mode: 'promise' })
+
+  const { start, creating } = useCreateProject()
 
   const capabilities = KIND_CAPABILITIES[wallpaper.kind]
   const { activeScreens, isApplying, error } = actions.stateOf(wallpaper)
@@ -69,6 +76,18 @@ export function WallpaperDetails({
     }
   }
 
+  const editCopy = async () => {
+    dismissError()
+    try {
+      await start({ kind: 'create', title: `${wallpaper.title} copy`, open: wallpaper.path })
+    } catch (reason) {
+      actions.fail(
+        wallpaper,
+        reason instanceof Error ? reason.message : 'The wallpaper could not be opened',
+      )
+    }
+  }
+
   return (
     <WallpaperDetailsShell
       wallpaper={wallpaper}
@@ -88,6 +107,20 @@ export function WallpaperDetails({
               <UnsubscribeButton onClick={handleUnsubscribe} disabled={isUnsubscribing} />
             )}
           </div>
+          {canOpenWallpaper(wallpaper) && (
+            <LoadingButton
+              variant="outline"
+              size="sm"
+              className="mt-2 w-full"
+              isLoading={creating}
+              loadingText="Opening…"
+              onClick={() => void editCopy()}
+            >
+              <Paintbrush />
+              Edit a copy in Create
+            </LoadingButton>
+          )}
+          <QuickEffectsButton key={wallpaper.path} wallpaper={wallpaper} />
           <ErrorMessage
             message={error}
             setMessage={dismissError}

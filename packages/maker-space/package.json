@@ -1,0 +1,13 @@
+{
+  "name": "@wallpaperx/maker-space",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Where layers and cameras are in a 3D scene.",
+  "type": "module",
+  "exports": {
+    ".": "./src/maker-space.ts"
+  },
+  "dependencies": {
+    "@wallpaperx/contracts": "workspace:*"
+  }
+}

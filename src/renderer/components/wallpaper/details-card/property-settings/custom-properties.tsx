@@ -1,8 +1,6 @@
-import { SettingRow } from '@/components/settings/controls/setting-row-overlay'
-import { cleanLabel, propertyColorToHex } from '@/lib/utils'
 import { useAtomValue } from '@effect/atom-react'
 import { dataOf, rpcQuery } from '@/lib/rpc'
-import { PropertyControl } from './custom-prop-variants'
+import { PropertyList } from './property-list'
 
 interface CustomPropertiesProps {
   wallpaperPath: string
@@ -32,34 +30,5 @@ export function CustomProperties({ wallpaperPath, values, onChange }: CustomProp
     onChange(Object.keys(updated).length > 0 ? updated : undefined)
   }
 
-  return (
-    <div className="space-y-1">
-      {properties.map((property) => {
-        // Colors compare in hex form: the author default and the picker
-        // can serialize the same color with different float precision.
-        const isDefault = (v: string) =>
-          property.type === 'color'
-            ? propertyColorToHex(v) === propertyColorToHex(property.value)
-            : v === property.value
-
-        const value = values?.[property.name]
-        const changed = value !== undefined && !isDefault(value)
-
-        return (
-          <SettingRow
-            key={property.name}
-            label={cleanLabel(property.text, property.name)}
-            changed={changed}
-            onClear={() => setValue(property.name, undefined)}
-          >
-            <PropertyControl
-              property={property}
-              value={value ?? property.value}
-              onChange={(v) => setValue(property.name, isDefault(v) ? undefined : v)}
-            />
-          </SettingRow>
-        )
-      })}
-    </div>
-  )
+  return <PropertyList properties={properties} values={values} onChange={setValue} />
 }

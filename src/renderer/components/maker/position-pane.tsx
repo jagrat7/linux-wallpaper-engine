@@ -11,13 +11,16 @@ import {
   changeLayer,
   firstPose,
   keyed,
-  layerBox,
+  canLeaveCanvas,
+  layerCovers,
   layerKind,
   layerLocked,
   moveLayer,
 } from '@/lib/maker'
 import { InspectorRow } from './inspector-row'
+import { CameraPosition } from './camera-position'
 import { NumberField } from './number-field'
+import { PlaceSettings } from './place-settings'
 import { ValueSlider } from './value-slider'
 
 interface PositionPaneProps {
@@ -33,10 +36,15 @@ interface PositionPaneProps {
  */
 export function PositionPane({ document, layer, change }: PositionPaneProps) {
   const [linked, setLinked] = useState(true)
-  if (!layer || layer.kind === 'sound') {
+  // Only a sound played from its place has one
+  if (!layer || (layer.kind === 'sound' && !layer.spatial) || layerCovers(layer)) {
     return (
       <p className="text-muted-foreground px-4 py-6 text-center text-xs">
-        {layer ? 'A sound has no place on the canvas' : 'Pick a layer to place it'}
+        {!layer
+          ? 'Pick a layer to place it'
+          : layer.kind === 'sound'
+            ? 'Turn on From its place to put a sound on the canvas'
+            : 'Covers everything below it'}
       </p>
     )
   }
@@ -51,16 +59,27 @@ export function PositionPane({ document, layer, change }: PositionPaneProps) {
       </div>
     )
 
-  // In a turned group a layer's own place can lie past the canvas
-  const free = layerBox(layer, document).parentAxes !== undefined
+  if (document.space && layer.kind !== 'path')
+    return (
+      <div className="scrollbar-styled min-h-0 flex-1 overflow-y-auto px-3 pt-3 pb-3">
+        <PlaceSettings layer={layer} change={change} />
+      </div>
+    )
+  // A camera of a 2D scene is moved while looking through it
+  if (layer.kind === 'camera') return <CameraPosition layer={layer} change={change} />
+
+  const free = canLeaveCanvas(document, layer)
   const { origin } = firstPose(layer, document)
   const centred = origin[0] === document.width / 2 && origin[1] === document.height / 2
   const depth =
     layer.kind !== 'path' &&
+    layer.kind !== 'sound' &&
     layer.kind !== 'text' &&
     layer.kind !== 'group' &&
     layer.kind !== 'model' &&
     layer.kind !== 'light' &&
+    layer.kind !== 'kept' &&
+    layer.kind !== 'sprite' &&
     document.scene?.values.cameraparallax === true
       ? (layer.parallaxDepth ?? [1, 1])
       : null
@@ -235,7 +254,8 @@ export function PositionPane({ document, layer, change }: PositionPaneProps) {
           )}
         </InspectorRow>
       )}
-      {(layer.kind === 'solid' || (layer.kind === 'image' && layerKind(layer) !== 'image')) && (
+      {(layer.kind === 'solid' ||
+        (layer.kind === 'image' && layerKind(layer) === 'composition')) && (
         <InspectorRow label="Width / height">
           {(labelId) => (
             <div role="group" aria-labelledby={labelId} className="flex flex-1 gap-1">

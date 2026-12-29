@@ -2,6 +2,8 @@ import { nativeImage } from 'electron'
 import * as fs from 'node:fs/promises'
 import * as os from 'node:os'
 import * as path from 'node:path'
+import { parsePuppet } from '@wallpaperx/puppet/compile'
+import { pointsOf } from '@wallpaperx/puppet/pose'
 import { Schema } from 'effect'
 import { TGALoader } from 'three/examples/jsm/loaders/TGALoader.js'
 import {
@@ -11,17 +13,19 @@ import {
   type MakerAnimation,
   type MakerDocument,
   type MakerLayer,
+  type MakerPuppet,
 } from '@wallpaperx/contracts/maker'
 import { ENGINE } from '@wallpaperx/contracts/engine'
 import { hostExecFileAsync } from '../../utils/host'
 import { makerJson } from '../../utils/maker-project'
+import { readLook } from '../../utils/maker-material'
 import { readMdl, type MdlClip } from '../../utils/mdl'
 import { writeMdl } from '../../utils/mdl-writer'
 import { readModelScene, type SceneMaterial } from '../../utils/model-scene'
 import { openPackage } from '../../utils/pkg'
-import { compilePuppet } from '../../utils/puppet-source'
 import { encodeTex, readTexSize } from '../../utils/tex'
 import { exists, freeAsset, toRgba } from './maker.files'
+import { compileSource, renameSource } from './maker.puppets'
 
 // Adding puppets and 3D models: from wherever a model is, with the files it uses, to a project.
 
@@ -35,6 +39,8 @@ interface Source {
   where: string
   /** What the model was added without. */
   note?: string
+  /** What the editor made a puppet of, to go on editing it. */
+  puppet?: string
 }
 
 type ModelAction = Extract<MakerAction, { kind: 'addModel' }>
@@ -49,10 +55,11 @@ export async function addModel(
   dir: string,
   action: ModelAction,
   assetsDir: string,
+  canRigPuppets = true,
 ): Promise<
   { layer: (document: MakerDocument) => MakerLayer; note?: string } | { models: string[] }
 > {
-  const found = await openSource(dir, action)
+  const found = await openSource(dir, action, canRigPuppets)
   if ('models' in found) return found
   return { layer: await writeModel(dir, found, assetsDir), note: found.note }
 }
@@ -60,7 +67,8 @@ export async function addModel(
 /** Opens the picked file, turning one that is not a compiled model into one. */
 async function openSource(
   dir: string,
-  { path: file, model }: ModelAction,
+  { path: file, model, plain = false }: ModelAction,
+  canRigPuppets: boolean,
 ): Promise<Source | { models: string[] }> {
   const extension = path.extname(file).toLowerCase()
   const fileName = path.basename(file).replace(/_puppet(?=\.(mdl|json)$)/i, '')
@@ -83,7 +91,7 @@ async function openSource(
   }
 
   if (extension === '.obj' || extension === '.fbx') {
-    return convertScene(dir, file, name)
+    return convertScene(dir, file, name, plain)
   }
 
   // Models name their files from the project folder, which holds `models` and `materials`
@@ -93,19 +101,35 @@ async function openSource(
   }
   const where = file.slice(0, inModels)
   const read = (relative: string) => fs.readFile(path.join(where, relative)).catch(() => null)
-  if (extension !== '.json') return { name, mdl: await fs.readFile(file), read, where }
+  if (extension !== '.json') {
+    const mdl = await fs.readFile(file)
+    const beside = await fs.readFile(file.replace(/\.mdl$/i, '.json'), 'utf8').catch(() => null)
+    // Only one that can be read is worth keeping, and the model is whole without it
+    const puppet = beside && isPuppetSource(beside) ? beside : undefined
+    return { name, mdl, read, where, puppet }
+  }
 
-  const { model: compiled, material, texture } = compilePuppet(await fs.readFile(file, 'utf8'))
+  const puppet = await fs.readFile(file, 'utf8')
+  const { model: compiled, material, texture } = await compileSource(where, puppet, canRigPuppets)
   return {
     name,
     mdl: writeMdl(compiled),
     where,
+    puppet,
     read: async (relative) => {
       const own = await read(relative)
       if (own || relative !== material) return own
       // The editor writes the material apart from the puppet, and not before it is first saved
       return Buffer.from(makerJson({ passes: [picturePass(texture.replace(/^materials\//, ''))] }))
     },
+  }
+}
+
+const isPuppetSource = (text: string) => {
+  try {
+    return parsePuppet(text).puppet.bones.length > 0
+  } catch {
+    return false
   }
 }
 
@@ -119,7 +143,12 @@ const picturePass = (texture: string) => ({
 })
 
 /** Makes a model of an OBJ or FBX file, with a material and picture for each it uses. */
-async function convertScene(dir: string, file: string, name: string): Promise<Source> {
+async function convertScene(
+  dir: string,
+  file: string,
+  name: string,
+  plain: boolean,
+): Promise<Source> {
   const folder = path.dirname(file)
   // A file names its pictures the way they were on the machine it was made on
   const readBeside = async (named: string) => {
@@ -140,12 +169,25 @@ async function convertScene(dir: string, file: string, name: string): Promise<So
     await fs.readFile(file),
     async (sibling) => (await readBeside(sibling))?.toString('utf8') ?? null,
   )
+  if (plain) for (const mesh of model.meshes) delete mesh.colors
   const stem = await freeAsset(dir, path.basename(file))
   const files = new Map<string, Buffer>()
   const lost: string[] = []
   for (const [index, material] of materials.entries()) {
     const own = `models/${stem}/${index + 1}`
-    files.set(`materials/${own}.json`, Buffer.from(makerJson({ passes: [modelPass(own)] })))
+    files.set(
+      `materials/${own}.json`,
+      Buffer.from(
+        makerJson({
+          passes: [
+            modelPass(
+              own,
+              model.meshes.some((mesh) => mesh.colors && Number(mesh.material) === index),
+            ),
+          ],
+        }),
+      ),
+    )
     files.set(`materials/${own}.tex`, await modelTexture(material, readBeside, lost))
   }
   const mdl = writeMdl({
@@ -166,12 +208,13 @@ async function convertScene(dir: string, file: string, name: string): Promise<So
   }
 }
 
-const modelPass = (texture: string) => ({
+const modelPass = (texture: string, colored: boolean) => ({
   blending: 'normal',
   cullmode: 'nocull',
   depthtest: 'enabled',
   depthwrite: 'enabled',
   shader: 'generic4',
+  ...(colored && { combos: { VERTEXCOLOR: 1 } }),
   textures: [texture],
 })
 
@@ -237,12 +280,14 @@ async function writeModel(
   assetsDir: string,
 ): Promise<(document: MakerDocument) => MakerLayer> {
   const { name, mdl, where } = source
-  const { materials, puppet, bounds, drawable, clips } = readMdl(mdl)
+  const { materials, masks, puppet, bounds, drawable, clips, bones } = readMdl(mdl)
   const extent = Math.max(...[0, 1, 2].map((axis) => bounds[axis + 3] - bounds[axis]))
   if (!drawable) await checkModel(mdl, puppet)
 
+  const safe = (relative: string) =>
+    !path.isAbsolute(relative) && !relative.split(/[\\/]/).includes('..')
   const read = async (relative: string) => {
-    if (path.isAbsolute(relative) || relative.split(/[\\/]/).includes('..')) {
+    if (!safe(relative)) {
       throw new Error(`The model points outside its project: ${relative}`)
     }
     const data = await source.read(relative)
@@ -281,7 +326,8 @@ async function writeModel(
     origin: [document.width / 2, document.height / 2] as [number, number],
   })
   const stem = await freeAsset(dir, `${name}.mdl`)
-  const model = `models/${stem}.mdl`
+  // By the name Wallpaper Engine looks for a puppet's source beside it
+  const model = `models/${stem}${source.puppet ? '_puppet' : ''}.mdl`
   files.set(model, mdl)
 
   if (puppet) {
@@ -307,6 +353,24 @@ async function writeModel(
       textures: pass.textures?.map((texture) => (texture && renamed.get(texture)) ?? texture),
     }))
     files.set(`materials/${stem}.json`, Buffer.from(makerJson({ passes: kept })))
+    let points: NonNullable<MakerPuppet['points']> = []
+    // The masks that clip its parts keep their names, which the model has too
+    const painted = new Map(masks.map((mask) => [mask, mask]))
+    if (source.puppet) {
+      const { text, masks: named } = renameSource(source.puppet, stem)
+      files.set(model.replace(/\.mdl$/, '.json'), Buffer.from(text))
+      for (const mask of named) painted.set(mask, mask)
+      points = pointsOf((await compileSource(where, source.puppet)).model, { width, height })
+    }
+    for (const mask of masks)
+      files.set(`materials/${mask}.tex`, await read(`materials/${mask}.tex`))
+    // And the pictures as they were painted, to go on painting
+    for (const [from, to] of [...painted, [picture, stem]]) {
+      for (const extension of ['.png', '.jpg', '.tex-json', '.tex']) {
+        const own = safe(from) && (await source.read(`materials/${from}${extension}`))
+        if (own) files.set(`materials/${to}${extension}`, own)
+      }
+    }
     await write(dir, files)
     return (document) => {
       const layer = place(document)
@@ -314,7 +378,13 @@ async function writeModel(
         ...layer,
         kind: 'image',
         texture: stem,
-        puppet: { model, clips, animations: firstAnimation(layer.id + 1, clips) },
+        puppet: {
+          model,
+          ...(source.puppet && { source: true }),
+          ...(points.length > 0 && { points }),
+          clips,
+          animations: firstAnimation(layer.id + 1, clips),
+        },
         size: [width, height],
         scale: [1, 1],
         effects: [],
@@ -324,9 +394,12 @@ async function writeModel(
 
   if (!(extent > 0)) throw new Error('That model is neither a puppet with bones nor a 3D model')
   // The model file names its materials, and they their textures and shaders, so all keep their paths
+  const looks = new Map<string, ReturnType<typeof readLook>>()
   for (const material of new Set(materials)) {
     files.set(material, await read(material))
-    for (const { shader, textures = [] } of await readMaterial(material)) {
+    const passes = await readMaterial(material)
+    looks.set(material, readLook(passes[0]))
+    for (const { shader, textures = [] } of passes) {
       await addShaders(shader)
       for (const texture of textures) {
         if (!(await isOwn(texture))) continue
@@ -348,23 +421,36 @@ async function writeModel(
       model,
       extent,
       bounds,
-      ...(clips.length > 0 && { rig: { clips, animations: firstAnimation(layer.id + 1, clips) } }),
+      ...(clips.length > 0 && {
+        rig: { clips, bones, animations: firstAnimation(layer.id + 1, clips) },
+      }),
       size,
       rotation: [0, 0, 0],
+      // A material another model has already keeps what was changed of it
+      materials: Object.fromEntries(
+        [...looks].map(([name, file]) => [
+          name,
+          document.layers
+            .map((other) => other.kind === 'model' && other.materials?.[name])
+            .find(Boolean) || { values: {}, file },
+        ]),
+      ),
     }
   }
 }
 
 /** Writes a model's files, unless one would replace a different file of the project. */
 async function write(dir: string, files: ReadonlyMap<string, Buffer>) {
+  const missing: [string, Buffer][] = []
   for (const [relative, data] of files) {
     const to = path.join(dir, relative)
-    if ((await exists(to)) && !(await fs.readFile(to)).equals(data)) {
-      throw new Error(`The project already has a different ${relative}`)
-    }
+    // One changed in the project has the file as it came beside it
+    const original = `${to}.original`
+    const there = await fs.readFile((await exists(original)) ? original : to).catch(() => null)
+    if (!there) missing.push([to, data])
+    else if (!there.equals(data)) throw new Error(`The project already has a different ${relative}`)
   }
-  for (const [relative, data] of files) {
-    const to = path.join(dir, relative)
+  for (const [to, data] of missing) {
     await fs.mkdir(path.dirname(to), { recursive: true })
     await fs.writeFile(to, data)
   }

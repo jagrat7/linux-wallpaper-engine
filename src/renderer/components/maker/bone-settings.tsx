@@ -10,6 +10,7 @@ import { cn } from '@/lib/utils'
 import { BoneContext } from './bone-context'
 import { InspectorRow } from './inspector-row'
 import { PANEL_FIELD } from './number-field'
+import { PuppetButton } from './puppet/puppet-button'
 import { ValueSlider } from './value-slider'
 
 const PHYSICS_LABELS: Record<MakerBone['physics'], string> = {
@@ -60,6 +61,7 @@ export function BoneSettings({ layer, change }: BoneSettingsProps) {
         <Bone />
         {placing ? 'Done with bones' : bones.length > 0 ? 'Edit bones' : 'Add bones'}
       </Button>
+      {!placing && <PuppetButton layerId={layer.id} label="Make a puppet" />}
       {placing && !bone && (
         <p className="text-muted-foreground px-1 py-1 text-xs">
           {bones.length > 0

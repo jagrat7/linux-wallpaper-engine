@@ -1,5 +1,5 @@
 import type { MakerBone, MakerRig, MakerSkeleton } from '@wallpaperx/contracts/maker'
-import type { ModelData } from './mdl-writer'
+import type { ModelData } from '@wallpaperx/puppet/model'
 
 // Makes a puppet of a picture and the bones placed on it: a grid over the picture, how much each
 // bone moves each point of it, and one motion that repeats.

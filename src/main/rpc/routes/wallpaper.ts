@@ -1,4 +1,5 @@
 import { Effect, FiberHandle } from 'effect'
+import { app } from 'electron'
 import type { ScanReportEntry } from '@wallpaperx/contracts/compatibility'
 import type { WallpaperKey } from '@wallpaperx/contracts/provider'
 import {
@@ -12,24 +13,37 @@ import {
   type ActiveWallpaperEntry,
   type WallpaperKind,
   type WallpaperOverrides,
+  type WallpaperProperty,
 } from '@wallpaperx/contracts/wallpaper'
 import { WallpaperRpcs } from '../../../shared/rpc/wallpaper'
 import { CompatibilityService } from '../../services/compatibility'
+import { PlaylistService } from '../../services/playlists/playlist'
 import { ProviderService } from '../../services/providers/provider'
 import { RendererService } from '../../services/renderer/renderer'
 import { RotationService } from '../../services/rotation/rotation'
 import { SettingsService } from '../../services/settings'
 import { SupervisorService } from '../../services/supervisor/supervisor'
+import { engineFeatures } from '../../utils/engine'
 import { showOutcome } from '../../utils/supervisor'
+import { shortcutIcon } from '../../utils/shortcut-icon'
 import { listProperties, readProjectSummary } from '../../utils/wallpaper-properties'
 
 // A refusal from the library, in its own words, as the result the UI shows
 const refused = ({ message }: { message: string }) =>
   Effect.succeed({ success: false, error: message })
 
+// The settings that pick something of the user's own
+const NEEDS_SCENE_MEDIA: WallpaperProperty['type'][] = [
+  'scenetexture',
+  'usershortcut',
+  'file',
+  'directory',
+]
+
 export const WallpaperHandlers = WallpaperRpcs.toLayer(
   Effect.gen(function* () {
     const compatibility = yield* CompatibilityService
+    const playlists = yield* PlaylistService
     const provider = yield* ProviderService
     const renderer = yield* RendererService
     const rotation = yield* RotationService
@@ -237,7 +251,17 @@ export const WallpaperHandlers = WallpaperRpcs.toLayer(
       'wallpaper.remove': ({ id }) =>
         provider.mutate({ kind: 'remove', id }).pipe(Effect.catchTag('ProviderRejected', refused)),
       'wallpaper.getOverrides': ({ id }) => Effect.orDie(provider.readOverrides(id)),
-      'wallpaper.listProperties': ({ path }) => listProperties(path),
+      'wallpaper.listProperties': ({ path }) =>
+        Effect.gen(function* () {
+          const assetsDir =
+            settings.getSetting('assetsDir') ?? (yield* playlists.resolveWallpaperEngineAssetsDir())
+          const properties = yield* listProperties(path, { locale: app.getLocale(), assetsDir })
+          // A Lovely without this ignores what the user picks for these
+          return (yield* engineFeatures).has('scene-media')
+            ? properties
+            : properties.filter(({ type }) => !NEEDS_SCENE_MEDIA.includes(type))
+        }),
+      'wallpaper.getShortcutIcon': ({ path }) => shortcutIcon(path),
       'wallpaper.setWallpaper': ({ backgroundId, screen }) => applyFolder(backgroundId, screen),
       'wallpaper.stopWalpaper': ({ screen }) => stop(screen),
       'wallpaper.pause': ({ screen }) => setPaused(true, screen),

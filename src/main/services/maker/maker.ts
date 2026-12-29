@@ -1,23 +1,31 @@
-import { nativeImage } from 'electron'
+import { app, nativeImage } from 'electron'
 import * as fs from 'node:fs/promises'
-import { Context, Effect, Fiber, FiberSet, Layer, Schema, Semaphore } from 'effect'
+import * as path from 'node:path'
+import { Context, Effect, Fiber, FiberSet, Layer, Queue, Schema, Semaphore, Stream } from 'effect'
 import {
   MakerAction,
   MakerProjectId,
   type MakerRender,
   type MakerResult,
   type MakerSnapshot,
+  type MakerVideoInput,
+  type MakerVideoProgress,
 } from '@wallpaperx/contracts/maker'
+import { VideoFailed } from '../../../shared/rpc/maker'
 import { fromPromise } from '../../utils/effect'
+import { engineFeatures } from '../../utils/engine'
 import {
   installProjectsDir,
   captureProject,
+  readProject,
   readProjects,
   showInPreview,
 } from '../../utils/maker-project'
+import { ffmpegEncoders, renderVideo as encodeVideo, videoFormats } from '../../utils/maker-video'
 import { InvalidationService } from '../invalidation'
 import { PlaylistService } from '../playlists/playlist'
 import { SettingsService } from '../settings'
+import { findEffects } from './maker.effects'
 import {
   NO_INSTALL_MESSAGE,
   PARTICLE_SETTLE_MS,
@@ -54,6 +62,13 @@ export class MakerService extends Context.Service<
      * replaces the project's preview image unless the author picked a custom cover.
      */
     render(id: string): Effect.Effect<MakerRender>
+
+    /**
+     * Writes a saved project to a video file with the user's ffmpeg, drawn off screen at an exact
+     * frame rate and without sound, while the stream runs. It answers how far it is, and last where
+     * the file is. Ending the stream early cancels it and leaves nothing behind. One at a time.
+     */
+    renderVideo(input: MakerVideoInput): Stream.Stream<MakerVideoProgress, VideoFailed>
   }
 >()('wallpaperx/MakerService') {
   static readonly layer = Layer.effect(
@@ -95,15 +110,44 @@ export class MakerService extends Context.Service<
         () => new Error(NO_INSTALL_MESSAGE),
       )
 
+      // What decides how a project is written, by the features this Lovely has
+      const engine = Effect.map(engineFeatures, (features) => ({
+        features,
+        canUsePaths: features.has('paths'),
+        canRigPuppets: features.has('puppet-rigs'),
+      }))
+
       const snapshot = Effect.gen(function* () {
         const found = yield* install
-        const projects = yield* files.withPermit(
-          Effect.promise(async () => (found ? readProjects(found.root) : [])),
+        const [{ features, canUsePaths, canRigPuppets }, encoders, projects] = yield* Effect.all(
+          [
+            engine,
+            Effect.promise(ffmpegEncoders),
+            files.withPermit(Effect.promise(async () => (found ? readProjects(found.root) : []))),
+          ],
+          { concurrency: 'unbounded' },
         )
-        return { install: found, projects } satisfies MakerSnapshot
+        return {
+          install: found,
+          canDrawParticles: features.has('particle-elements'),
+          canReportShaders: features.has('shader-errors'),
+          canBlendMaterials: features.has('material-blending'),
+          videoFormats: encoders && videoFormats(encoders),
+          canPlayWeb: features.has('local-web'),
+          canPlayMedia: features.has('scene-media'),
+          canDrawSpace: features.has('camera-layers'),
+          canPlayMotion: features.has('state-machines'),
+          canUsePaths,
+          canUseSceneApi: features.has('scene-script'),
+          canShareAnimations: features.has('global-animations'),
+          canRigPuppets,
+          projects,
+        } satisfies MakerSnapshot
       })
 
       const mutate = Effect.fnUntraced(function* (action: MakerAction) {
+        // Looking for effects writes nothing and can take a while, so saves don't wait for it
+        if (action.kind === 'findEffects') return yield* apply(action)
         const fiber = yield* FiberSet.run(
           work,
           turn.withPermit(Effect.uninterruptible(apply(action))),
@@ -116,13 +160,19 @@ export class MakerService extends Context.Service<
           const action = yield* Schema.decodeUnknownEffect(MakerAction)(input)
           if (action.kind === 'preview') {
             const live = yield* fromPromise(() =>
-              showInPreview(action.id, action.document, action.frame),
+              showInPreview(action.id, action.document, action.frame, action.view),
             )
             return { success: true, live } satisfies MakerResult
           }
           const { root, assetsDir } = yield* folders
+          if (action.kind === 'findEffects') {
+            const found = yield* fromPromise(() => findEffects(action.folder, assetsDir))
+            return { success: true, found } satisfies MakerResult
+          }
+          // What goes into scene.json depends on what the renderer can play
+          const renderer = yield* engine
           const result = yield* files.withPermit(
-            fromPromise(() => writeAction(action, root, assetsDir)),
+            fromPromise(() => writeAction(action, root, assetsDir, renderer)),
           )
           if (result.success && (action.kind === 'create' || action.kind === 'delete')) {
             invalidation.emit('wallpaper.getWallpapers')
@@ -166,7 +216,7 @@ export class MakerService extends Context.Service<
               { assetsDir, particleSettleMs: PARTICLE_SETTLE_MS },
               (run) => runInTurn(turn.withPermit(Effect.promise(run))),
               // The library and the project list show the wallpaper as it now looks
-              (dir, frame) => writeThumbnail(dir, nativeImage.createFromBuffer(frame)),
+              (dir, frame, file) => writeThumbnail(dir, nativeImage.createFromBuffer(frame), file),
             ),
           )
           return {
@@ -182,7 +232,46 @@ export class MakerService extends Context.Service<
           ),
         )
 
-      return MakerService.of({ snapshot, mutate, render })
+      // One permit, as each video takes the whole graphics card and every core
+      const videoTurn = yield* Semaphore.make(1)
+      const renderVideo = ({ id, folder, ...video }: MakerVideoInput) =>
+        Stream.callback<MakerVideoProgress, VideoFailed>((progress) =>
+          Effect.gen(function* () {
+            const { root, assetsDir } = yield* folders
+            const encoders = yield* Effect.promise(ffmpegEncoders)
+            if (!encoders) return yield* Effect.fail(new Error('FFmpeg is not installed.'))
+            const dir = path.join(root, id)
+            const { document } = yield* files.withPermit(fromPromise(() => readProject(id, dir)))
+            const abort = new AbortController()
+            const writing = encodeVideo({
+              projectDir: dir,
+              assetsDir,
+              title: document.title,
+              folder: folder || app.getPath('videos'),
+              encoders,
+              video,
+              signal: abort.signal,
+              onProgress: (state) => Queue.offerUnsafe(progress, state),
+            })
+            yield* fromPromise(() => writing).pipe(
+              // Cancelled once both programs stopped and the unfinished file is gone
+              Effect.onInterrupt(() =>
+                Effect.promise(() => {
+                  abort.abort()
+                  return writing.catch(() => undefined)
+                }),
+              ),
+            )
+            Queue.endUnsafe(progress)
+          }).pipe(
+            (writing) => videoTurn.withPermit(writing),
+            Effect.mapError(
+              (error) => new VideoFailed({ message: message(error, 'The video was not written') }),
+            ),
+          ),
+        )
+
+      return MakerService.of({ snapshot, mutate, render, renderVideo })
     }),
   )
 }

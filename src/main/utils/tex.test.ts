@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vite-plus/test'
-import { TEX_FLAGS, encodeTex } from './tex'
+import { TEX_FLAGS, encodeTex, joinChannels } from './tex'
 
 describe('encodeTex', () => {
   it('writes every animated frame at its atlas offset with the original timing', () => {
@@ -42,5 +42,23 @@ describe('encodeTex', () => {
     const tex = encodeTex({ width: 2, height: 1, flow })
     expect(tex.readUInt32LE(18)).toBe(8)
     expect(tex.subarray(-flow.length)).toEqual(Buffer.from(flow))
+  })
+})
+
+describe('joinChannels', () => {
+  const mask = (width: number, height: number, ...gray: number[]) =>
+    encodeTex({ width, height, gray: Uint8Array.from(gray) })
+
+  it('puts each mask in its own channel, at the size of the largest', () => {
+    const tex = joinChannels([mask(1, 1, 9), null, mask(2, 2, 1, 2, 3, 4), null])
+    expect([tex.readUInt32LE(18), tex.readUInt32LE(26), tex.readUInt32LE(30)]).toEqual([0, 2, 2])
+    const used = TEX_FLAGS.component | (TEX_FLAGS.component << 2)
+    expect(tex.readUInt32LE(22)).toBe(TEX_FLAGS.clampUvs | used)
+    expect([...tex.subarray(-16)]).toEqual([9, 0, 1, 0, 9, 0, 2, 0, 9, 0, 3, 0, 9, 0, 4, 0])
+  })
+
+  it('reads the red of a picked picture', () => {
+    const picture = encodeTex({ width: 1, height: 1, rgba: Uint8Array.of(7, 8, 9, 255) })
+    expect([...joinChannels([null, picture, null, null]).subarray(-4)]).toEqual([0, 7, 0, 0])
   })
 })

@@ -1,22 +1,27 @@
-import { followedPath, followPose } from '@wallpaperx/maker-path'
+import { followPose, offsetFollower, samplePath, usedPath } from '@wallpaperx/maker-path'
 import { gifSheet, targa } from './maker-images'
-import { detachPath } from './maker-paths'
+import { newParticleSystem } from './maker-particles'
+import { detachPath, pathAtStart, setBend } from './maker-paths'
 import { curveKeys, sampleKeys } from '@wallpaperx/contracts/maker-animation'
 import {
   MAKER_EFFECTS,
+  MAKER_HDR_OPTIONS,
   MAKER_FONTS,
   MAKER_LAYER_IMAGES,
+  MAKER_MEDIA_EXTENSIONS,
   MAKER_MODEL_EXTENSIONS,
   MAKER_PARTICLE_PRESETS,
   MAKER_SCENE_OPTIONS,
   MAKER_TEXT_PADDING,
   MAKER_SOUND_EXTENSIONS,
   findMakerEffect,
+  isMakerComposition,
   isMakerGroup,
   isMakerLayerTurnable,
   makerBindingName,
   makerEffectValue,
   makerLayerEffects,
+  type MakerSource,
   makerRig,
   nextMakerId,
   takesMakerEffects,
@@ -29,11 +34,16 @@ import {
   type MakerEffectProperty,
   type MakerLayer,
   type MakerLayerKind,
+  type MakerPictureMaterial,
   type MakerImageInput,
   type MakerSceneSettings,
   type MakerUserProperty,
   type MakerValue,
 } from '@wallpaperx/contracts/maker'
+import { CUSTOM_PARTICLES, PARTICLE_PERSPECTIVE } from '@wallpaperx/contracts/maker-particles'
+import { MAKER_SUN, type MakerMaterial } from '@wallpaperx/contracts/maker-material'
+import { layerGroup, regroupInSpace } from './maker-space'
+export { layerGroup }
 
 // Edits to a maker document. Each returns a new document and leaves the one it was given
 // alone, so the editor can hand the result to React and to the save in one go.
@@ -93,10 +103,17 @@ export async function pickImage(file: File, pointFilter = true): Promise<PickedI
 export async function pickSound(file: File): Promise<MakerImageInput> {
   const extension = file.name.slice(file.name.lastIndexOf('.')).toLowerCase()
   if (!MAKER_SOUND_EXTENSIONS.some((allowed) => allowed === extension)) {
-    throw new Error('Pick an MP3, OGG or WAV file')
+    throw new Error('Pick an MP3, OGG, WAV or FLAC file')
   }
   if (file.size === 0) throw new Error('That sound file is empty')
   return readImage(file)
+}
+
+/** Where a picked file is on disk, for the service to read. */
+export function pathOf(file: File, noun: string): string {
+  const path = window.electronRpc?.filePath(file)
+  if (!path) throw new Error(`${noun} can only be added in the app window`)
+  return path
 }
 
 /** Where a picked model is on disk; the service finds the files it uses from there. */
@@ -105,8 +122,17 @@ export function pickModel(file: File): string {
   if (!MAKER_MODEL_EXTENSIONS.some((allowed) => name.endsWith(allowed))) {
     throw new Error('Pick a .mdl, OBJ or FBX file, a puppet’s .json or a scene.pkg')
   }
+  return pathOf(file, 'Models')
+}
+
+/** Where a picked video or web page is on disk; the service copies it from there. */
+export function pickMedia(file: File, kind: 'video' | 'web'): string {
+  const name = file.name.toLowerCase()
+  if (!MAKER_MEDIA_EXTENSIONS[kind].some((allowed) => name.endsWith(allowed))) {
+    throw new Error(kind === 'video' ? 'Pick a video file' : 'Pick an HTML file')
+  }
   const path = window.electronRpc?.filePath(file)
-  if (!path) throw new Error('Models can only be added in the app window')
+  if (!path) throw new Error('Videos and web pages can only be added in the app window')
   return path
 }
 
@@ -121,29 +147,55 @@ export const titleFromFile = (fileName: string): string =>
 export const inOrder = <T extends { id: number }>(items: T[], ids: string[]): T[] =>
   ids.flatMap((id) => items.find((item) => String(item.id) === id) ?? [])
 
-const without = <V>(record: Record<string, V> | undefined, key: string): Record<string, V> =>
+export const without = <V>(record: Record<string, V> | undefined, key: string): Record<string, V> =>
   Object.fromEntries(Object.entries(record ?? {}).filter(([entry]) => entry !== key))
 
-// A user property lives only as long as something is bound to it, and so does a dropdown's choice
-const pruneProperties = (document: MakerDocument): MakerDocument => {
-  const bindings = [
-    ...Object.values(document.scene?.bindings ?? {}),
-    ...document.layers.flatMap((layer) => [
-      ...Object.values(layer.bindings ?? {}),
-      ...makerLayerEffects(layer).flatMap((effect) => Object.values(effect.bindings ?? {})),
-    ]),
-  ]
-  const bound = new Set(bindings.map(makerBindingName))
+type ScriptOwner = Pick<MakerSceneSettings, 'scriptBindings'>
+
+/** Everything that can have scripts: the scene, the layers and their effects. */
+const scriptOwners = ({ scene, layers }: MakerDocument): ScriptOwner[] => [
+  ...(scene ? [scene] : []),
+  ...layers.flatMap((layer) => [layer, ...makerLayerEffects(layer)]),
+]
+
+const boundNames = (scriptBindings: MakerSceneSettings['scriptBindings']) =>
+  Object.values(scriptBindings ?? {}).flatMap(Object.values<string>)
+
+/** The dropdown choice a binding is for. */
+export const bindingCondition = (binding: MakerBinding): string | undefined =>
+  typeof binding === 'object' && 'condition' in binding ? binding.condition : undefined
+
+const documentBindings = (document: MakerDocument): MakerBinding[] => [
+  ...Object.values(document.scene?.bindings ?? {}),
+  ...document.layers.flatMap((layer) => [
+    ...Object.values(layer.bindings ?? {}),
+    ...makerLayerEffects(layer).flatMap((effect) => Object.values(effect.bindings ?? {})),
+  ]),
+]
+
+// A user property lives only as long as something is bound to it, and so does a dropdown's choice,
+// except those added on their own. One an opened wallpaper came with stays too, as what uses it may
+// be something Create can't show
+export const pruneProperties = (document: MakerDocument): MakerDocument => {
+  // A web page reads its settings itself, so nothing here says which it uses
+  if (document.media) return document
+  const bindings = documentBindings(document)
+  const scripted = new Set(
+    scriptOwners(document).flatMap(({ scriptBindings }) => boundNames(scriptBindings)),
+  )
+  const bound = new Set([...bindings.map(makerBindingName), ...scripted])
+  const kept = new Set(document.source?.properties)
   const chosen = (name: string, value: string) =>
     bindings.some(
-      (binding) =>
-        typeof binding === 'object' && binding.name === name && binding.condition === value,
+      (binding) => makerBindingName(binding) === name && bindingCondition(binding) === value,
     )
   return {
     ...document,
     properties: document.properties.flatMap((property) => {
+      if (property.standalone || kept.has(property.name)) return [property]
       if (!bound.has(property.name)) return []
-      if (property.type !== 'combo') return [property]
+      // A script's dropdown has the choices the script declares, whether or not anything shows for them
+      if (property.type !== 'combo' || scripted.has(property.name)) return [property]
       const options = property.options?.filter(({ value }) => chosen(property.name, value)) ?? []
       const value = options.some((option) => option.value === property.value)
         ? property.value
@@ -153,9 +205,23 @@ const pruneProperties = (document: MakerDocument): MakerDocument => {
   }
 }
 
+/** The user properties that start as what follows them is set. Whether a layer shows sets none. */
+export const boundProperties = (document: MakerDocument): ReadonlySet<string> => {
+  const layers = document.layers.map((layer) => ({
+    ...layer,
+    bindings: without(layer.bindings, 'visible'),
+  }))
+  return new Set(documentBindings({ ...document, layers }).map(makerBindingName))
+}
+
 // A user property name no other uses: `base`, else `base_2`, `base_3` and so on
-const freeName = (document: MakerDocument, base: string): string => {
-  const taken = new Set(document.properties.map((userProperty) => userProperty.name))
+export const freeName = (document: MakerDocument, base: string): string => {
+  // The wallpaper's own scheme color has a place among the settings too
+  const taken = new Set([
+    'schemecolor',
+    ...document.properties.map(({ name }) => name),
+    ...(document.source?.properties ?? []),
+  ])
   let name = base
   for (let attempt = 2; taken.has(name); attempt++) name = `${base}_${attempt}`
   return name
@@ -170,25 +236,112 @@ export const changeLayer = (
   layers: document.layers.map((layer) => (layer.id === id ? change(layer) : layer)),
 })
 
-/** What the Add menu makes: a kind of layer, or a composition layer. */
-export type NewLayerKind = MakerLayerKind | 'composition'
+/** A layer that only holds effects, for the layers in it or all those below it. */
+export type EffectLayerKind = 'composition' | 'screen' | 'canvas'
 
-/** What a layer was added as: its kind, or a composition layer for a picture without one. */
+/** What the Add menu makes: a kind of layer, or one for effects. */
+export type NewLayerKind = MakerLayerKind | EffectLayerKind | 'video'
+
+/** What a layer was added as: its kind, or a layer for effects for a picture without one. */
 export const layerKind = (layer: MakerLayer): NewLayerKind =>
-  layer.kind === 'image' && layer.texture === undefined ? 'composition' : layer.kind
+  layer.kind !== 'image'
+    ? layer.kind
+    : isMakerComposition(layer)
+      ? (layer.covers ?? 'composition')
+      : layer.video
+        ? 'video'
+        : 'image'
 
-/** The group a layer is in, if it is in one. */
-export const layerGroup = (layer: MakerLayer): number | undefined =>
-  layer.kind === 'image' || layer.kind === 'solid' ? layer.parent : undefined
+/** Changes a material for every model that has it, as they read one file. */
+export const changeModelMaterial = (
+  document: MakerDocument,
+  file: string,
+  edit: Partial<MakerMaterial>,
+): MakerDocument => ({
+  ...document,
+  layers: document.layers.map((layer) => {
+    const material = layer.kind === 'model' && layer.materials?.[file]
+    if (!material) return layer
+    return { ...layer, materials: { ...layer.materials, [file]: { ...material, ...edit } } }
+  }),
+})
 
-// A group's layers stay right under it in the list, in their own order, so a group stacks as one
-const keepGroupsTogether = (layers: MakerLayer[]): MakerLayer[] => {
+export const addSpriteLayer = (document: MakerDocument): MakerDocument => ({
+  ...document,
+  layers: [
+    ...document.layers,
+    {
+      kind: 'sprite',
+      id: nextMakerId(document),
+      name: 'Sprite',
+      visible: true,
+      origin: [document.width / 2, document.height / 2],
+      texture: MAKER_SUN,
+      size: 1,
+      color: '1 1 1',
+      alpha: 1,
+      facing: 'screen',
+      axis: [0, 1, 0],
+      turn: 0,
+      glow: true,
+    },
+  ],
+})
+
+type GroupableLayer = Exclude<MakerLayer, { kind: 'sound' | 'path' | 'particle' | 'kept' }>
+
+/**
+ * Whether a layer can go in groups. On a canvas pictures, solids, models and lights can; in a 3D
+ * scene so can all but a sound, and particles, which the renderer draws apart from their group.
+ */
+export const canGroup = (document: MakerDocument, layer: MakerLayer): layer is GroupableLayer =>
+  !layerCovers(layer) &&
+  (document.space
+    ? !['sound', 'path', 'particle', 'kept'].includes(layer.kind)
+    : ['image', 'solid', 'model', 'light'].includes(layer.kind) && !isMakerGroup(layer))
+
+/** Layers of a canvas that only a renderer drawing 3D scenes keeps in groups and moves by keys. */
+export const needsSpace = ({ kind }: MakerLayer) => kind === 'model' || kind === 'light'
+
+/** Whether a layer is in a group, or in one that is in it. */
+const isWithin = (document: MakerDocument, layer: MakerLayer, group: number): boolean => {
+  const parent = document.layers.find(({ id }) => id === layerGroup(layer))
+  return parent !== undefined && (parent.id === group || isWithin(document, parent, group))
+}
+
+/** The groups a layer can go in: any but itself and those in it. */
+export const groupsFor = (document: MakerDocument, layer: MakerLayer) =>
+  document.layers.filter(
+    (group) => isMakerGroup(group) && group.id !== layer.id && !isWithin(document, group, layer.id),
+  )
+
+/** The ids of the layers that move with one: those in it, and those in them. */
+export function layersWithin(document: MakerDocument, id: number): Set<number> {
+  const within = new Set([id])
+  for (let size = 0; size < within.size;) {
+    size = within.size
+    for (const layer of document.layers) {
+      const parent = layerGroup(layer)
+      if (parent !== undefined && within.has(parent)) within.add(layer.id)
+    }
+  }
+  within.delete(id)
+  return within
+}
+
+// A group's layers stay right under it in the list, in their own order, so a group stacks as one.
+// An opened wallpaper draws them wherever it lists them, which moving them would change
+const keepGroupsTogether = (document: MakerDocument, layers: MakerLayer[]): MakerLayer[] => {
+  if (document.source) return layers
   const grouped = (layer: MakerLayer) =>
     layers.some((group) => isMakerGroup(group) && group.id === layerGroup(layer))
+  const withMembers = (layer: MakerLayer): MakerLayer[] =>
+    isMakerGroup(layer)
+      ? [...layers.filter((member) => layerGroup(member) === layer.id).flatMap(withMembers), layer]
+      : [layer]
   return layers.flatMap((layer) => {
     if (grouped(layer)) return []
-    if (!isMakerGroup(layer)) return [layer]
-    return [...layers.filter((member) => layerGroup(member) === layer.id), layer]
+    return withMembers(layer)
   })
 }
 
@@ -198,45 +351,52 @@ const keepGroupsTogether = (layers: MakerLayer[]): MakerLayer[] => {
  */
 export const reorderLayers = (document: MakerDocument, ids: string[]): MakerDocument => ({
   ...document,
-  layers: keepGroupsTogether(inOrder(document.layers, ids.toReversed())),
+  layers: keepGroupsTogether(document, inOrder(document.layers, ids.toReversed())),
 })
 
+/** Whether a layer can go in `parent`, which it can't when that is in it. */
+export const canContain = (document: MakerDocument, parent: number | undefined, id: number) =>
+  parent !== id && (parent === undefined || !layersWithin(document, id).has(parent))
+
 /**
- * Puts a picture or solid in a group, right under it in the list, or takes it out (`undefined`).
+ * Puts a layer in a group, right under it in the list, or takes it out (`undefined`).
  * It keeps its place and turn on the canvas, whichever way the groups are turned.
  */
-export const setLayerGroup = (
+export function setLayerGroup(
   document: MakerDocument,
   id: number,
   parent: number | undefined,
-): MakerDocument => ({
-  ...document,
-  layers: keepGroupsTogether(
-    document.layers.map((layer) =>
-      layer.id === id &&
-      !layerLocked(document, layer) &&
-      !followedPath(document, layer) &&
-      (layer.kind === 'image' || layer.kind === 'solid')
-        ? regroup(layer, parent, document)
-        : layer,
-    ),
-  ),
-})
+): MakerDocument {
+  const layer = document.layers.find((item) => item.id === id)
+  if (
+    !layer ||
+    !canGroup(document, layer) ||
+    !canContain(document, parent, id) ||
+    layerLocked(document, layer) ||
+    usedPath(document, layer)
+  )
+    return document
+  const next = regroup(document, id, parent)
+  return { ...next, layers: keepGroupsTogether(next, next.layers) }
+}
 
 /** Removes a layer; a removed group's layers stay where they are. */
-export const removeLayer = (document: MakerDocument, id: number): MakerDocument => {
-  // What follows a removed path stays where it was on it
-  const free = document.layers
-    .filter((layer) => 'follow' in layer && layer.follow?.source === id)
-    .reduce((current, layer) => detachPath(current, layer.id), document)
+export function removeLayer(document: MakerDocument, id: number): MakerDocument {
+  // What follows a removed path stays where it was on it, and what bends along it lies flat again
+  const free = document.layers.reduce((current, layer) => {
+    if ('follow' in layer && layer.follow?.source === id) return detachPath(current, layer.id)
+    return 'bend' in layer && layer.bend?.source === id ? setBend(current, layer.id) : current
+  }, document)
+  const freed = free.layers
+    .filter((layer) => layerGroup(layer) === id)
+    .reduce((current, layer) => regroup(current, layer.id, undefined), free)
   return pruneProperties({
-    ...free,
-    layers: free.layers.flatMap((layer) => {
-      if (layer.id === id) return []
-      return (layer.kind === 'image' || layer.kind === 'solid') && layer.parent === id
-        ? [regroup(layer, undefined, free)]
-        : [layer]
-    }),
+    ...freed,
+    layers: freed.layers
+      .filter((layer) => layer.id !== id)
+      .map((layer) =>
+        'attach' in layer && layer.attach?.layer === id ? { ...layer, attach: undefined } : layer,
+      ),
   })
 }
 
@@ -277,14 +437,23 @@ function startValue(
 
 /** A layer at the start of its animation, still in its group's space. */
 export function firstPose(layer: MakerLayer, document?: MakerDocument): MakerLayer {
-  const path = document && followedPath(document, layer)
-  if (path) layer = followPose(path, layer, 0)
+  const path = document && pathAtStart(document, layer)
+  if (path && 'bend' in layer && layer.bend)
+    layer = { ...layer, origin: samplePath(path, 0.5).origin }
+  else if (path) layer = followPose(path, layer, 0)
   if (!('tracks' in layer) || !layer.tracks) return layer
   const first = (field: string, base: number) => startValue(layer, field, base)
   const origin: [number, number] = [
     first('origin.0', layer.origin[0]),
     first('origin.1', layer.origin[1]),
   ]
+  if (!isMakerLayerTurnable(layer)) {
+    if (layer.kind === 'light') return { ...layer, origin }
+    if (layer.kind !== 'model') return layer
+    const rotation = layer.rotation.map((base, axis) => first(`angles.${axis}`, base))
+    const [pitch, yaw, roll] = rotation
+    return { ...layer, origin, rotation: [pitch, yaw, roll], size: first('scale.0', layer.size) }
+  }
   const visible = layer.visible && (!keyed(layer, 'visible') || Boolean(first('visible.0', 1)))
   const rotation = first('angles.2', layer.rotation ?? 0)
   const scale: [number, number] = [
@@ -327,6 +496,13 @@ const placeOnAxis = (value: number, current: number, size: number, free: boolean
 }
 
 /**
+ * Whether a layer's own place can lie past the canvas: in a group that moves, scales or turns it,
+ * and in an opened wallpaper, which often starts particles and pictures outside it.
+ */
+export const canLeaveCanvas = (document: MakerDocument, layer: MakerLayer): boolean =>
+  document.source !== undefined || layerBox(layer, document).parentAxes !== undefined
+
+/**
  * Moves a layer's centre to a point on the canvas, in whole pixels from the top left. The exact
  * centre and an axis left as it was are kept, even off the pixel grid on an odd-sized canvas. A
  * move that changes nothing returns the same document, so it is not an edit. In a turned group a
@@ -338,21 +514,40 @@ export function moveLayer(
   origin: readonly [number, number],
 ): MakerDocument {
   const layer = document.layers.find((candidate) => candidate.id === id)
-  if (!layer || layerLocked(document, layer) || followedPath(document, layer)) return document
+  if (!layer || layerLocked(document, layer)) return document
+  if (usedPath(document, layer)) {
+    const path = pathAtStart(document, layer)
+    if (!path || ('bend' in layer && layer.bend)) return document
+    return changeLayer(document, id, (item) => offsetFollower(path, item, [origin[0], origin[1]]))
+  }
   const start = firstPose(layer, document).origin
-  // In a group that moves, scales or turns it, a layer's own place can lie past the canvas
-  const free = layerBox(layer, document).parentAxes !== undefined
+  const free = canLeaveCanvas(document, layer)
   const dx = placeOnAxis(origin[0], start[0], document.width, free) - start[0]
   const dy = placeOnAxis(origin[1], start[1], document.height, free) - start[1]
   if (!dx && !dy) return document
+  const within = layersWithin(document, id)
   return {
     ...document,
     layers: document.layers.map((current) => {
-      if (current.id !== id && (!isMakerGroup(layer) || layerGroup(current) !== id)) return current
-      return translateLayer(current, dx, dy)
+      const follows =
+        current.id === id ||
+        within.has(current.id) ||
+        ('attach' in current && current.attach?.layer === id)
+      return follows ? translateLayer(current, dx, dy) : current
     }),
   }
 }
+
+// Nothing while no player says what is playing
+const songScript = `let song = ''
+
+export function mediaPropertiesChanged(event) {
+  song = [event.title, event.artist].filter(Boolean).join(' - ')
+}
+
+export function update() {
+  return song
+}`
 
 const clockScript = `export function update() {
   const now = new Date()
@@ -360,18 +555,22 @@ const clockScript = `export function update() {
     .map(value => String(value).padStart(2, '0')).join(':')
 }`
 
-export const addTextLayer = (document: MakerDocument, preset?: string): MakerDocument => ({
+/** Captions that come with a script on their text, by what the asset browser calls them. */
+const TEXT_PRESETS = new Map([
+  ['clock', { name: 'Clock', text: '00:00:00', scripts: { text: clockScript } }],
+  ['song', { name: 'Song', text: 'Title - Artist', scripts: { text: songScript } }],
+])
+
+export const addTextLayer = (document: MakerDocument, preset = ''): MakerDocument => ({
   ...document,
   layers: [
     ...document.layers,
     {
       kind: 'text',
       id: nextMakerId(document),
-      name: preset === 'clock' ? 'Clock' : 'Caption',
       visible: true,
       origin: [document.width / 2, document.height / 2],
-      text: preset === 'clock' ? '00:00:00' : 'Caption',
-      ...(preset === 'clock' && { scripts: { text: clockScript } }),
+      ...(TEXT_PRESETS.get(preset) ?? { name: 'Caption', text: 'Caption' }),
       font: MAKER_FONTS[0].value,
       pointSize: defaultTextSize(document),
       color: '1 1 1',
@@ -415,20 +614,30 @@ export const addLightLayer = (document: MakerDocument): MakerDocument => ({
   ],
 })
 
-/** A new empty composition layer on the canvas's centre, at the top of the list. */
-export const addCompositionLayer = (document: MakerDocument): MakerDocument => ({
+const EFFECT_LAYER_NAMES = {
+  composition: 'Composition',
+  screen: 'Post-processing',
+  canvas: 'Full composition',
+} satisfies Record<EffectLayerKind, string>
+
+/**
+ * A new layer for effects at the top of the list: an empty composition layer on the canvas's
+ * centre, or one that covers the screen or the whole canvas.
+ */
+export const addEffectLayer = (document: MakerDocument, kind: EffectLayerKind): MakerDocument => ({
   ...document,
   layers: [
     ...document.layers,
     {
       kind: 'image',
       id: nextMakerId(document),
-      name: 'Composition',
+      name: EFFECT_LAYER_NAMES[kind],
       visible: true,
       origin: [document.width / 2, document.height / 2],
-      size: [512, 512],
+      size: kind === 'composition' ? [512, 512] : [document.width, document.height],
       scale: [1, 1],
       effects: [],
+      ...(kind !== 'composition' && { covers: kind }),
     },
   ],
 })
@@ -449,6 +658,23 @@ export const addGroupLayer = (document: MakerDocument): MakerDocument => ({
 })
 
 export const addParticleLayer = (document: MakerDocument, presetId = 'snow-2'): MakerDocument => {
+  if (presetId === CUSTOM_PARTICLES) {
+    return {
+      ...document,
+      layers: [
+        ...document.layers,
+        {
+          kind: 'particle',
+          id: nextMakerId(document),
+          name: 'Particle system',
+          visible: true,
+          origin: [document.width / 2, document.height / 2],
+          preset: CUSTOM_PARTICLES,
+          system: newParticleSystem(),
+        },
+      ],
+    }
+  }
   // Snow storm shows at once in the preview; many presets fade in slowly
   const preset =
     MAKER_PARTICLE_PRESETS.find((candidate) => candidate.id === presetId) ??
@@ -649,7 +875,7 @@ export const moveBone = (
   })
 
 // The string a user property stores for a value: project.json keeps bools as 1 and 0
-const propertyValue = (value: MakerValue) =>
+export const propertyValue = (value: MakerValue) =>
   typeof value === 'boolean' ? (value ? '1' : '0') : String(value)
 
 // Values and bindings live on an effect or on the scene; an owner reads and changes them
@@ -662,13 +888,14 @@ interface Owner<S extends MakerSceneSettings> {
 }
 
 const effectOwner = (
+  { effects }: MakerDocument,
   layerId: number,
   instance: MakerEffectInstance,
 ): Owner<MakerEffectInstance> => ({
   settings: instance,
   change: (document, update) => changeEffect(document, layerId, instance.id, update),
   name: instance.effect,
-  title: findMakerEffect(instance.effect)?.name ?? instance.effect,
+  title: effectName(instance, effects),
 })
 
 const sceneOwner = (document: MakerDocument, section: string): Owner<MakerSceneSettings> => ({
@@ -691,12 +918,16 @@ function setValue<S extends MakerSceneSettings>(
   property: MakerEffectProperty,
   value: MakerValue,
 ): MakerDocument {
-  const rest = without(owner.settings.values, property.key)
-  const next = owner.change(document, (settings) => ({
-    ...settings,
-    values: value === property.default ? rest : { ...rest, [property.key]: value },
-  }))
-  const bound = owner.settings.bindings?.[property.key]
+  // From the values as they are by now: a depth map is set seconds after it was asked for
+  const next = owner.change(document, (settings) => {
+    const rest = without(settings.values, property.key)
+    return {
+      ...settings,
+      values: value === property.default ? rest : { ...rest, [property.key]: value },
+    }
+  })
+  // A slot's own picture is what shows until a user picks another, so theirs stays empty
+  const bound = property.control !== 'texture' && owner.settings.bindings?.[property.key]
   return bound ? setUserValue(next, makerBindingName(bound), propertyValue(value)) : next
 }
 
@@ -723,7 +954,10 @@ function toggleOwnerBinding<S extends MakerSceneSettings>(
 
   const name = freeName(
     document,
-    `${owner.name}_${property.key}`.toLowerCase().replace(/[^a-z0-9_]+/g, '_'),
+    `${owner.name}_${property.key}`
+      .toLowerCase()
+      .replace(/[^a-z0-9_]+/g, '_')
+      .replace(/^\d/, '_$&'),
   )
 
   const userProperty: MakerUserProperty = {
@@ -732,7 +966,7 @@ function toggleOwnerBinding<S extends MakerSceneSettings>(
     value: propertyValue(makerEffectValue(owner.settings, property)),
     ...(property.control === 'slider'
       ? { type: 'slider', min: property.min, max: property.max, step: property.step }
-      : { type: 'color' }),
+      : { type: property.control === 'bool' ? 'bool' : 'color' }),
   }
   const next = owner.change(document, (settings) => ({
     ...settings,
@@ -748,21 +982,55 @@ export const setEffectValue = (
   instance: MakerEffectInstance,
   property: MakerEffectProperty,
   value: MakerValue,
-): MakerDocument => setValue(document, effectOwner(layerId, instance), property, value)
+): MakerDocument => setValue(document, effectOwner(document, layerId, instance), property, value)
 
-// Scene options the renderer reads only as plain numbers, so a user property cannot drive them
-const UNBINDABLE = new Set([
-  'bloomhdriterations',
-  'bloomhdrscatter',
-  'bloomhdrthreshold',
-  'bloomhdrfeather',
-])
+/** Whether a picture's own material can be set: a model file brings its own, as does a flag. */
+export const hasMaterial = (layer: MakerLayer): layer is PictureLayer =>
+  layer.kind === 'image' && layer.texture !== undefined && !layer.puppet && !layer.flag
 
-/** Whether a property can be handed to a user property: sliders and colours can, with exceptions. */
-export const isBindable = (property: MakerEffectProperty) =>
+const changeMaterial = (
+  document: MakerDocument,
+  layerId: number,
+  change: (material: MakerPictureMaterial) => MakerPictureMaterial,
+): MakerDocument =>
+  changeLayer(document, layerId, (layer) => {
+    if (!hasMaterial(layer)) return layer
+    const material = change(layer.material ?? { values: {} })
+    const plain = Object.keys(material.values).length === 0 && !material.blending
+    return { ...layer, material: plain ? undefined : material }
+  })
+
+/** Sets a value of a picture's own material, keeping only changes from the default. */
+export const setMaterialValue = (
+  document: MakerDocument,
+  layerId: number,
+  { key, default: initial }: MakerEffectProperty,
+  value: MakerValue,
+): MakerDocument =>
+  changeMaterial(document, layerId, (material) => {
+    const rest = without(material.values, key) ?? {}
+    return { ...material, values: value === initial ? rest : { ...rest, [key]: value } }
+  })
+
+/** Sets how a picture goes over what is below it. */
+export const setMaterialBlending = (
+  document: MakerDocument,
+  layerId: number,
+  blending: MakerPictureMaterial['blending'],
+): MakerDocument =>
+  changeMaterial(document, layerId, (material) => ({
+    ...material,
+    blending: blending === 'translucent' ? undefined : blending,
+  }))
+
+/**
+ * Whether a property can be handed to a user property: sliders and colours can, and HDR. Its options
+ * need a renderer that follows them (`followsHdr`).
+ */
+export const isBindable = (property: MakerEffectProperty, followsHdr = false) =>
   property.target === 'value' &&
-  (property.control === 'slider' || property.control === 'color') &&
-  !UNBINDABLE.has(property.key)
+  (property.control === 'slider' || property.control === 'color' || property.key === 'hdr') &&
+  (followsHdr || !MAKER_HDR_OPTIONS.includes(property.key))
 
 /** Exposes an effect property as a user property, or takes it back; see `toggleOwnerBinding`. */
 export const toggleBinding = (
@@ -770,7 +1038,7 @@ export const toggleBinding = (
   layerId: number,
   instance: MakerEffectInstance,
   property: MakerEffectProperty,
-): MakerDocument => toggleOwnerBinding(document, effectOwner(layerId, instance), property)
+): MakerDocument => toggleOwnerBinding(document, effectOwner(document, layerId, instance), property)
 
 /** Sets a scene option; see `setValue`. */
 export const setSceneValue = (
@@ -788,9 +1056,24 @@ export const toggleSceneBinding = (
 
 /** Takes a user property out of the wallpaper's settings, unbinding whatever drove it. */
 export function removeUserProperty(document: MakerDocument, name: string): MakerDocument {
-  const unbind = <T extends { bindings?: Record<string, MakerBinding> }>(owner: T): T =>
-    owner.bindings &&
-    Object.values(owner.bindings).some((bound) => makerBindingName(bound) === name)
+  const unbindScripts = <T extends ScriptOwner>(owner: T): T =>
+    boundNames(owner.scriptBindings).includes(name)
+      ? {
+          ...owner,
+          scriptBindings: Object.fromEntries(
+            Object.entries(owner.scriptBindings ?? {}).map(([key, bound]) => [
+              key,
+              Object.fromEntries(Object.entries(bound).filter(([, user]) => user !== name)),
+            ]),
+          ),
+        }
+      : owner
+  const unbind = <T extends ScriptOwner & { bindings?: Record<string, MakerBinding> }>(
+    layer: T,
+  ): T => {
+    const owner = unbindScripts(layer)
+    return owner.bindings &&
+      Object.values(owner.bindings).some((bound) => makerBindingName(bound) === name)
       ? {
           ...owner,
           bindings: Object.fromEntries(
@@ -798,8 +1081,10 @@ export function removeUserProperty(document: MakerDocument, name: string): Maker
           ),
         }
       : owner
+  }
   return pruneProperties({
     ...document,
+    properties: document.properties.filter((property) => property.name !== name),
     ...(document.scene && { scene: unbind(document.scene) }),
     layers: document.layers.map((layer) => {
       const unbound = unbind(layer)
@@ -807,6 +1092,57 @@ export function removeUserProperty(document: MakerDocument, name: string): Maker
         ? { ...unbound, effects: unbound.effects.map(unbind) }
         : unbound
     }),
+  })
+}
+
+/** What a web project's setting of each type starts as. */
+const NEW_SETTINGS = {
+  bool: { value: '1' },
+  slider: { value: '50', min: 0, max: 100, step: 1 },
+  color: { value: '1 1 1' },
+  combo: { value: 'option1', options: [{ label: 'Option 1', value: 'option1' }] },
+  textinput: { value: '' },
+} satisfies Partial<Record<MakerUserProperty['type'], Partial<MakerUserProperty>>>
+/** The types a web project's setting can have here. */
+export type WebSettingType = keyof typeof NEW_SETTINGS
+
+/** Adds a setting to a web project, or changes the type of the one `name`, which resets its value. */
+export function setPropertyType(
+  document: MakerDocument,
+  type: WebSettingType,
+  name?: string,
+): MakerDocument {
+  const made = (base: Pick<MakerUserProperty, 'name' | 'text' | 'source'>) => ({
+    ...base,
+    ...NEW_SETTINGS[type],
+    type,
+  })
+  if (name !== undefined) {
+    return changeUserProperty(document, name, (property) =>
+      property.type === type
+        ? property
+        : made({
+            name,
+            text: property.text,
+            ...(property.source !== undefined && { source: property.source }),
+          }),
+    )
+  }
+  const property = made({ name: freeName(document, 'setting'), text: 'New setting' })
+  return { ...document, properties: [...document.properties, property] }
+}
+
+/** The key a page reads a setting by, unless another has it or it can't be one. */
+export function renameProperty(document: MakerDocument, name: string, next: string): MakerDocument {
+  if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(next) || next === 'schemecolor') return document
+  if (document.properties.some((property) => property.name === next)) return document
+  return changeUserProperty(document, name, (property) => {
+    // One an opened wallpaper came with is found by the name it had there, and can go back to it
+    const own = document.source?.properties ?? []
+    const source = property.source ?? (own.includes(name) ? name : undefined)
+    if (own.includes(next) && next !== source) return property
+    const { source: _source, ...rest } = property
+    return { ...rest, name: next, ...(source !== undefined && source !== next && { source }) }
   })
 }
 
@@ -862,19 +1198,20 @@ export function toggleCaptionInput(document: MakerDocument, layerId: number): Ma
 
 /**
  * Shows a layer only while a dropdown in the wallpaper's settings has one of its choices
- * picked, or always when `when` is absent. Without a `condition` the layer gets a new choice of
+ * picked or a `checkbox` is on, or always when `when` is absent. Without a `condition` the layer gets a new choice of
  * its own, named after it, and without a `name` a new dropdown too. Choices no layer uses go.
  */
 export function showLayerWhen(
   document: MakerDocument,
   layerId: number,
-  when?: { name?: string; condition?: string },
+  when?: { name?: string; condition?: string } | { checkbox: string },
 ): MakerDocument {
   const layer = document.layers.find(({ id }) => id === layerId)
   if (!layer) return document
   let next = document
   let binding: MakerBinding | undefined
-  if (when) {
+  if (when && 'checkbox' in when) binding = when.checkbox
+  else if (when) {
     const name = when.name ?? freeName(document, 'choice')
     if (!when.name) {
       next = {
@@ -909,13 +1246,6 @@ export function showLayerWhen(
 
 // ── What the editor offers ─────────────────────────────────────────────────
 
-// Effects whose texture input still needs an encoding this importer does not write:
-// Refraction's DecompressNormal expects an RG88 normal map and reads .wy on RGBA8, shifting sideways
-const NEEDS_INPUT = new Set(['refraction'])
-
-// Blend Gradient fills solid white until a blend texture is picked, so the default sweep marks it broken
-const OFFERED_DESPITE_DEFAULT = new Set(['blendgradient'])
-
 const UNCHANGED = 'No visible change until you adjust it'
 
 // What to expect from effects that show nothing in the preview at first
@@ -927,6 +1257,11 @@ const EFFECT_NOTES: Record<string, { text: string; untilChanged?: boolean; until
     },
     blendgradient: {
       text: 'Paint or pick a blend texture to reveal over the picture',
+      untilPicked: 'texture_1',
+    },
+    cursorripple: { text: 'Move the pointer over the preview to see it' },
+    depthshimmer: {
+      text: 'Make, paint or pick a depth map for the light to run along',
       untilPicked: 'texture_1',
     },
     fire: { text: 'Paint or pick a flow map to place the fire', untilPicked: 'texture_1' },
@@ -979,18 +1314,13 @@ export function effectNote(
 }
 
 /**
- * Built-in effects the editor offers, by catalog group in catalog order. Effects the installed
- * renderer draws as a blank or failed frame are left out, and so are those that need an input
- * the editor cannot supply.
+ * Built-in effects the editor offers, by catalog group in catalog order. Effects the renderer
+ * draws as a blank or failed frame are left out.
  */
 export const MAKER_EFFECT_GROUPS: Array<{ group: string; effects: MakerEffectDefinition[] }> =
   Object.entries(
     Object.groupBy(
-      MAKER_EFFECTS.filter(
-        (effect) =>
-          (effect.support !== 'broken' || OFFERED_DESPITE_DEFAULT.has(effect.id)) &&
-          !NEEDS_INPUT.has(effect.id),
-      ),
+      MAKER_EFFECTS.filter((effect) => effect.support !== 'broken'),
       (effect) => effect.group,
     ),
   ).map(([group, effects = []]) => ({ group, effects }))
@@ -1011,7 +1341,10 @@ export const makerEffectSummary = (effect: MakerEffectDefinition): string =>
  * first: a name equal to the query, then one starting with it, then one holding every word, then
  * the rest, each in catalog order.
  */
-export function searchMakerEffects(query: string): MakerEffectDefinition[] {
+export function searchMakerEffects(
+  query: string,
+  own: MakerDocument['effects'] = [],
+): MakerEffectDefinition[] {
   const typed = query.trim().toLowerCase()
   const words = typed.split(/\s+/).filter(Boolean)
   const rank = (effect: MakerEffectDefinition) => {
@@ -1020,12 +1353,15 @@ export function searchMakerEffects(query: string): MakerEffectDefinition[] {
     if (name.startsWith(typed)) return 1
     return words.every((word) => name.includes(word)) ? 2 : 3
   }
-  return MAKER_EFFECT_GROUPS.flatMap(({ group, effects }) =>
-    effects.filter((effect) => {
-      const text = `${effect.name} ${makerEffectSummary(effect)} ${group}`.toLowerCase()
-      return words.every((word) => text.includes(word))
-    }),
-  ).toSorted((a, b) => rank(a) - rank(b))
+  const groups = [{ group: 'This project', effects: own }, ...MAKER_EFFECT_GROUPS]
+  return groups
+    .flatMap(({ group, effects }) =>
+      effects.filter((effect) => {
+        const text = `${effect.name} ${makerEffectSummary(effect)} ${group}`.toLowerCase()
+        return words.every((word) => text.includes(word))
+      }),
+    )
+    .toSorted((a, b) => rank(a) - rank(b))
 }
 
 /** Particle presets the editor offers, leaving out those the renderer cannot draw. */
@@ -1057,6 +1393,12 @@ export function layerLabel(layer: MakerLayer): string {
  */
 export type LayerPart = 'settings' | number
 
+/** What an effect is called: the name its author gave it, or the one in the catalog. */
+export const effectName = (
+  { name, effect }: MakerEffectInstance,
+  own?: MakerDocument['effects'],
+): string => name ?? findMakerEffect(effect, own)?.name ?? effect
+
 const SETTINGS_TITLES = {
   image: 'Look',
   model: '3D model',
@@ -1066,7 +1408,10 @@ const SETTINGS_TITLES = {
   path: 'Path editing',
   sound: 'Sound',
   light: 'Light',
+  camera: 'Camera',
+  sprite: 'Sprite',
   group: 'Group',
+  kept: 'Layer',
 } as const
 
 /**
@@ -1079,10 +1424,14 @@ export const layerParts = (layer: MakerLayer): LayerPart[] => [
 ]
 
 /** What a row under a layer is called: its effect's name, or the group of settings it holds. */
-export function partTitle(layer: MakerLayer, part: LayerPart): string {
+export function partTitle(
+  layer: MakerLayer,
+  part: LayerPart,
+  own?: MakerDocument['effects'],
+): string {
   if (typeof part === 'number') {
     const effect = makerLayerEffects(layer).find(({ id }) => id === part)
-    return findMakerEffect(effect?.effect ?? '')?.name ?? effect?.effect ?? 'Effect'
+    return effect ? effectName(effect, own) : 'Effect'
   }
   return SETTINGS_TITLES[layer.kind]
 }
@@ -1197,7 +1546,7 @@ interface GroupFrame {
 /** The group a layer is in, with the groups that one is in. */
 function groupFrame(document: MakerDocument, member: MakerLayer): GroupFrame | null {
   const group = document.layers.find(({ id }) => id === layerGroup(member))
-  if (group?.kind !== 'group' && group?.kind !== 'image') return null
+  if (!group) return null
   const pose = firstPose(group, document)
   const own = axes(isMakerLayerTurnable(pose) ? pose : {})
   const [x, y] = pose.origin
@@ -1238,6 +1587,21 @@ function inGroup({ rest, origin, scale, axes }: GroupFrame, [x, y, z]: Vector): 
 export function layerBox(layer: MakerLayer, document: MakerDocument): CanvasBox {
   const pose = firstPose(layer, document)
   const box = flatBox(pose, document)
+  if (pose.kind === 'model' || pose.kind === 'light') {
+    const group = groupFrame(document, layer)
+    if (!group || group.still) return box
+    const [x, y] = inGroup(group, [...pose.origin, 0])
+    const [sx, sy] = pose.kind === 'model' ? group.scale : [1, 1]
+    return {
+      ...box,
+      left: x + (box.left - pose.origin[0]) * sx,
+      top: y + (box.top - pose.origin[1]) * sy,
+      width: box.width * sx,
+      height: box.height * sy,
+      parentAxes: group.axes,
+      parentScale: group.scale,
+    }
+  }
   if (!isMakerLayerTurnable(pose)) return box
   if (pose.scale) {
     const [sx, sy] = pose.scale
@@ -1249,8 +1613,13 @@ export function layerBox(layer: MakerLayer, document: MakerDocument): CanvasBox 
   if (pose.tiltX) box.tiltX = pose.tiltX
   if (pose.tiltY) box.tiltY = pose.tiltY
   if (pose.rotation) box.rotation = pose.rotation
-  const preset = pose.kind === 'particle' && presetPerspective(pose.preset)
-  if (pose.kind !== 'group' && (pose.perspective ?? preset)) box.perspective = true
+  const deep =
+    pose.kind === 'particle' && pose.system
+      ? // A system made here has its own switch, whatever its layer had set for the preset
+        (Number(pose.system.values.flags ?? 0) & PARTICLE_PERSPECTIVE) !== 0
+      : pose.kind !== 'group' &&
+        (pose.perspective ?? (pose.kind === 'particle' && presetPerspective(pose.preset)))
+  if (deep) box.perspective = true
 
   // A caption turns about its origin, which its alignment puts off its middle
   const [x, y] = pose.origin
@@ -1391,13 +1760,21 @@ export function isLayerShown(document: MakerDocument, layer: MakerLayer): boolea
   const group = document.layers.find(({ id }) => id === layerGroup(layer))
   if (group && !isLayerShown(document, group)) return false
   const binding = layer.bindings?.visible
-  if (!layer.visible || typeof binding !== 'object') return layer.visible
-  const property = document.properties.find(({ name }) => name === binding.name)
-  return !property || property.value === binding.condition
+  if (!layer.visible || !binding) return layer.visible
+  const property = document.properties.find(({ name }) => name === makerBindingName(binding))
+  return !property || property.value === (bindingCondition(binding) ?? '1')
 }
 
-/** A transform lock also keeps members of a locked group out of canvas hit testing. */
+/** Whether a layer covers the screen or the canvas, so it has no place of its own. */
+export const layerCovers = (layer: MakerLayer): boolean =>
+  layer.kind === 'image' && layer.covers !== undefined
+
+/**
+ * Whether a layer stays where it is. A lock also keeps a layer, or the members of a locked group,
+ * out of canvas hit testing, as does covering everything.
+ */
 export function layerLocked(document: MakerDocument, layer: MakerLayer): boolean {
+  if (layerCovers(layer)) return true
   const parent = layerGroup(layer)
   return Boolean(
     layer.locked ||
@@ -1492,35 +1869,57 @@ function anglesOf([across, down, facing]: Axes) {
   return { tiltX, tiltY, rotation }
 }
 
-/** A layer moved to another group, or out of one, that still shows where and how it did. */
-function regroup(
-  layer: MakerLayer & { kind: 'image' | 'solid' },
-  parent: number | undefined,
-  document: MakerDocument,
-): MakerLayer {
-  const box = layerBox(layer, document)
-  const frame = groupFrame(document, { ...layer, parent })
-  const group = frame?.still ? null : frame
-  if (!group && !box.parentAxes) return { ...layer, parent }
-  const sides = group?.axes ?? axes({})
-  const [groupX, groupY] = group?.origin ?? [0, 0]
-  const [restX, restY] = group?.rest ?? [0, 0]
-  const [x, y] = unscaled(
-    alongGroup(sides, box.left + box.width / 2 - groupX, box.top + box.height / 2 - groupY),
-    group?.scale,
-  )
-  const { origin } = firstPose(layer, document)
-  const within = ([a, b, c]: Axes, side: Vector): Vector => [
-    dot(a, side),
-    dot(b, side),
-    dot(c, side),
-  ]
-  const [across, down, facing] = boxAxes(box)
-  return {
-    ...translateLayer(layer, Math.round(restX + x) - origin[0], Math.round(restY + y) - origin[1]),
-    parent,
-    ...anglesOf([within(sides, across), within(sides, down), within(sides, facing)]),
+/** The document with a layer moved to another group, or out of one, that still shows where and how it did. */
+function regroup(document: MakerDocument, id: number, parent: number | undefined): MakerDocument {
+  const layer = document.layers.find((item) => item.id === id)
+  if (!layer) return document
+  if (document.space) {
+    const group = document.layers.find((item) => item.id === parent)
+    return changeLayer(document, id, (item) =>
+      canGroup(document, item) ? regroupInSpace(document, item, group) : { ...item, parent },
+    )
   }
+  const old = groupFrame(document, layer)
+  const next = groupFrame(document, { ...layer, parent })
+  const [from, to] = [old?.still ? null : old, next?.still ? null : next]
+  const place = (edit: (item: MakerLayer) => MakerLayer): MakerDocument =>
+    changeLayer(document, id, (item) => ({ ...edit(item), parent }))
+  if (!from && !to) return place((item) => item)
+
+  const { origin } = firstPose(layer, document)
+  const [canvasX, canvasY] = from ? inGroup(from, [origin[0], origin[1], 0]) : origin
+  const [x, y] = to
+    ? unscaled(alongGroup(to.axes, canvasX - to.origin[0], canvasY - to.origin[1]), to.scale)
+    : [canvasX, canvasY]
+  const dx = Math.round((to?.rest[0] ?? 0) + x) - origin[0]
+  const dy = Math.round((to?.rest[1] ?? 0) + y) - origin[1]
+  // What is in it is placed around it, and goes along
+  const within = layersWithin(document, id)
+  const moved = {
+    ...document,
+    layers: document.layers.map((item) =>
+      within.has(item.id) ? translateLayer(item, dx, dy) : item,
+    ),
+  }
+  return changeLayer(moved, id, (item) => {
+    const placed = { ...translateLayer(item, dx, dy), parent }
+    if (!isMakerLayerTurnable(placed)) return placed
+    const sides = to?.axes ?? axes({})
+    const facing = ([a, b, c]: Axes, side: Vector): Vector => [
+      dot(a, side),
+      dot(b, side),
+      dot(c, side),
+    ]
+    const box = boxAxes(layerBox(layer, document))
+    const [sx, sy] = placed.scale ?? [1, 1]
+    const ratio = [0, 1].map((axis) => (from?.scale[axis] ?? 1) / (to?.scale[axis] || 1))
+    const scaled = ratio.some((share) => Math.abs(share - 1) > 1e-9)
+    return {
+      ...placed,
+      ...anglesOf([facing(sides, box[0]), facing(sides, box[1]), facing(sides, box[2])]),
+      ...(scaled && { scale: [sx * ratio[0], sy * ratio[1]] as [number, number] }),
+    }
+  })
 }
 
 /**
@@ -1640,4 +2039,31 @@ export function editedAgo(time: number, now = Date.now()): string {
   if (days === 1) return 'yesterday'
   if (days < 7) return `${days} days ago`
   return new Date(time).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
+}
+
+// ── Opened wallpapers ──────────────────────────────────────────────────────
+
+/** Whose work a project is a copy of, such as `Copy of “Night” by Ada`. */
+export const sourceLine = ({ title, author }: MakerSource): string =>
+  `Copy of “${title}”${author ? ` by ${author}` : ''}`
+
+/** What can't be edited in an opened wallpaper, by the layer or effect it is about. */
+export function documentLimits(
+  document: MakerDocument,
+): { id: number; part?: number; title: string; limits: readonly string[] }[] {
+  return document.layers.flatMap((layer) => [
+    ...(layer.limits ? [{ id: layer.id, title: layerLabel(layer), limits: layer.limits }] : []),
+    ...makerLayerEffects(layer).flatMap((effect) =>
+      effect.limits
+        ? [
+            {
+              id: layer.id,
+              part: effect.id,
+              title: `${layerLabel(layer)} / ${effectName(effect, document.effects)}`,
+              limits: effect.limits,
+            },
+          ]
+        : [],
+    ),
+  ])
 }

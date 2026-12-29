@@ -13,6 +13,7 @@ import {
   toggleEffect,
   type LayerPart,
 } from '@/lib/maker'
+import { SOUND_MODES, soundMode } from '@/lib/maker-media'
 import { cn } from '@/lib/utils'
 import { EffectRow } from './effect-row'
 import { LAYER_ICONS } from './layer-icons'
@@ -68,7 +69,7 @@ export function LayerRow({
     layer.kind === 'text'
       ? `${MAKER_FONTS.find(({ value }) => value === layer.font)?.label ?? 'Font'} · ${layer.pointSize}`
       : layer.kind === 'sound'
-        ? `${layer.loop ? 'Loop' : 'Once'} · ${Math.round(layer.volume * 100)}%`
+        ? `${SOUND_MODES.find(({ value }) => value === soundMode(layer))?.label} · ${Math.round(layer.volume * 100)}%`
         : undefined
 
   return (
@@ -79,6 +80,7 @@ export function LayerRow({
         label={label}
         tag={!open && effects.length > 0 ? `fx ${effects.length}` : undefined}
         dimmed={!layer.visible}
+        limits={layer.limits}
         selected={false}
         className={cn(part !== null && 'bg-accent/40')}
         onSelect={() => {

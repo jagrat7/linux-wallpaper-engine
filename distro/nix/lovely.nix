@@ -16,8 +16,8 @@
   expat,
   fontconfig,
   freetype,
-  glib,
   harfbuzz,
+  glib,
   libdrm,
   libffi,
   libgbm,
@@ -69,8 +69,8 @@ stdenv.mkDerivation (finalAttrs: {
     expat
     fontconfig
     freetype
-    glib
     harfbuzz
+    glib
     libdrm
     libffi
     libgbm

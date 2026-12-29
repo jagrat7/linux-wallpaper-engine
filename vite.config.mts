@@ -34,6 +34,8 @@ export default defineConfig({
     // Browser tabs reach the dev backend in Electron main (src/main/development/gateway.ts)
     proxy: { '/api': { target: `http://127.0.0.1:${devBackendPort(process.env)}`, ws: true } },
   },
+  // Found only once a picture map is asked for, which would reload the page in the middle of it
+  optimizeDeps: { include: ['onnxruntime-web/wasm'] },
   resolve: { alias: alias('./src/renderer') },
   test: {
     globals: true,

@@ -8,6 +8,7 @@ export interface MdlClip {
   name: string
   /** The number of its last frame. */
   frames: number
+  fps: number
 }
 
 export interface MdlInfo {
@@ -19,10 +20,14 @@ export interface MdlInfo {
   bounds: number[]
   /**
    * Whether Lovely takes it without `--check-model` to ask, as up to version 1.3.3:
-   * a puppet up to version 23, or a 3D model of few enough formats.
+   * a puppet up to version 23 without clipping masks, or a 3D model of few enough formats.
    */
   drawable: boolean
   clips: MdlClip[]
+  /** The textures of its clipping masks, under materials/. */
+  masks: string[]
+  /** The names of its bones, in the file's order. */
+  bones: string[]
 }
 
 // The versions of every model at hand; the layout of later ones is unknown
@@ -54,6 +59,8 @@ const VERTEX_BYTES: Record<number, number> = {
   0x100000: 8,
   0x200000: 12,
   0x400000: 16,
+  0x4000000: 8,
+  0x8000000: 4,
 }
 // Position, normal, tangent and uv, and the same with bones
 const MODEL_FORMATS = [0xf, 0x180000f]
@@ -136,21 +143,29 @@ function readMesh(reader: Reader, version: number, headerFormat: number, skins: 
     }
     if (reader.u8()) reader.blob()
   }
-  if (version >= 23 && reader.u32() !== 0)
-    throw new Error('This model has parts nothing here reads')
-  return { material, flags, boxed, box, format }
+  // Clipping masks: what each one shows, and where
+  const masks: string[] = []
+  for (let left = version >= 23 ? reader.u32() : 0; left > 0; left--) {
+    reader.skip(8)
+    masks.push(reader.text())
+    reader.skip(4)
+    reader.skip(4 * reader.u32())
+    reader.skip(4 * reader.u32())
+  }
+  return { material, flags, boxed, box, format, masks }
 }
 
 /** The bones, and how many controllers and blend rules each animation holds tracks for. */
 function readSkeleton(reader: Reader, version: number) {
   const bones = reader.u32()
+  const names: string[] = []
   for (let bone = 0; bone < bones; bone++) {
-    reader.text()
+    names.push(reader.text())
     reader.skip(8)
     reader.blob()
     reader.text()
   }
-  if (version < 2) return { bones, controllers: 0, blendRules: 0 }
+  if (version < 2) return { bones, names, controllers: 0, blendRules: 0 }
   const controllers = reader.u16()
   for (let controller = 0; controller < controllers; controller++) {
     reader.text()
@@ -158,7 +173,7 @@ function readSkeleton(reader: Reader, version: number) {
   }
   if (reader.u8()) reader.skip(64 * (bones + (version === 4 ? controllers : 0)))
   // What follows, IK and draw order, changes nothing about the animations
-  return { bones, controllers, blendRules: reader.u32() }
+  return { bones, names, controllers, blendRules: reader.u32() }
 }
 
 function readClips(
@@ -173,12 +188,12 @@ function readClips(
     const id = reader.u64()
     const name = reader.text()
     reader.text()
-    reader.skip(4)
+    const fps = reader.f32()
     const frames = reader.u32()
     const flags = reader.u32()
     reader.tracks(reader.u32())
     if (id <= MAX_CLIP_ID) {
-      clips.push({ id: Number(id), name: name || `Animation ${index + 1}`, frames })
+      clips.push({ id: Number(id), name: name || `Animation ${index + 1}`, frames, fps })
     }
     if (version < 6) {
       reader.skip(version === 1 ? 4 : version === 3 ? 9 : 34)
@@ -206,6 +221,9 @@ function readClips(
       reader.skip(4)
       reader.text()
     }
+    // Since Wallpaper Engine 2.9, a list only 3D models have been seen to use
+    if (version >= 7 && reader.u32() !== 0)
+      throw new Error('This model has animations nothing here reads')
   }
   return clips
 }
@@ -226,7 +244,12 @@ export function readMdl(data: Buffer): MdlInfo {
   )
   if (meshes.length === 0) throw new Error('That model is empty')
   let clips: MdlClip[] = []
-  let skeleton = { bones: 0, controllers: 0, blendRules: 0 }
+  let skeleton: ReturnType<typeof readSkeleton> = {
+    bones: 0,
+    names: [],
+    controllers: 0,
+    blendRules: 0,
+  }
   // Before version 13 nothing follows the meshes, and version 24 added eight bytes
   if (version >= 24) reader.skip(8)
   for (let tag = version < 13 ? '' : reader.text(); tag; tag = reader.text()) {
@@ -241,14 +264,16 @@ export function readMdl(data: Buffer): MdlInfo {
 
   const puppet =
     skeleton.bones > 0 && meshes.some(({ format, boxed }) => (format & SKIN_FORMAT) !== 0 && !boxed)
+  const masks = [...new Set(meshes.flatMap((mesh) => mesh.masks))]
   return {
     materials: meshes.map((mesh) => mesh.material),
+    masks,
     puppet,
     bounds: [0, 1, 2, 3, 4, 5].map((side) =>
       (side < 3 ? Math.min : Math.max)(...meshes.map(({ box }) => box[side])),
     ),
     drawable: puppet
-      ? version <= 23
+      ? version <= 23 && masks.length === 0
       : version >= 17 &&
         version <= 23 &&
         skins === 1 &&
@@ -257,5 +282,6 @@ export function readMdl(data: Buffer): MdlInfo {
         (meshCount === 1 || version < 21) &&
         meshes.every((mesh) => !(mesh.flags & 2) && MODEL_FORMATS.includes(mesh.format)),
     clips,
+    bones: skeleton.names,
   }
 }

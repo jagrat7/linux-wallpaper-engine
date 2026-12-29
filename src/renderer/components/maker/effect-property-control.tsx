@@ -133,6 +133,7 @@ export function EffectPropertyControl({
           onChange={onChange}
           labelledBy={labelledBy}
           paint={property.paint && { key: property.key, kind: property.paint }}
+          normal={property.normal}
         />
       )
     default:

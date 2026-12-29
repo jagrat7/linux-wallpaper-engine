@@ -14,7 +14,7 @@ import {
   MAKER_PARTICLE_OPTIONS,
   addAnimation,
   addBone,
-  addCompositionLayer,
+  addEffectLayer,
   addEffect,
   addGroupLayer,
   addParticleLayer,
@@ -26,6 +26,7 @@ import {
   isAngleProperty,
   isLayerShown,
   layerAt,
+  layerKind,
   canHaveBones,
   canvasToPicture,
   layerBox,
@@ -47,6 +48,7 @@ import {
   changeUserProperty,
   removeLayer,
   removeUserProperty,
+  renameProperty,
   reorderLayers,
   setCaption,
   setLayerGroup,
@@ -63,6 +65,7 @@ import {
   type PictureLayer,
   directionOnBox,
 } from './maker'
+import { channels } from './maker-timeline'
 
 type Turn = { tiltX: number; tiltY: number; rotation: number }
 
@@ -100,7 +103,57 @@ const picture = {
   properties: [],
 } as const satisfies Parameters<typeof addTextLayer>[0]
 
+const blank = (): MakerDocument => ({
+  version: 1,
+  title: 'A',
+  width: 1920,
+  height: 1080,
+  layers: [],
+  properties: [],
+})
+
 describe('reorderLayers', () => {
+  it('keeps nested layers of an opened wallpaper where they show when their parent goes', () => {
+    const base = blank()
+    const layer = (id: number, x: number, more: object) =>
+      ({ id, name: String(id), visible: true, origin: [x, 100], ...more }) as MakerLayer
+    const picture = { kind: 'image', model: 'models/a.json', size: [100, 100], effects: [] }
+    const document: MakerDocument = {
+      ...base,
+      source: { title: 'A', lastId: 4, properties: ['gal'], limits: [] },
+      layers: [
+        layer(1, 500, { kind: 'group', scale: [2, 2] }),
+        layer(2, 600, { ...picture, parent: 1, scale: [1, 1] }),
+        layer(3, 650, { ...picture, parent: 2, scale: [1, 1] }),
+        layer(4, -500, { ...picture, scale: [1, 1] }),
+      ],
+    }
+    const box = (current: MakerDocument, id: number) => {
+      const found = current.layers.find((item) => item.id === id)
+      if (!found) throw new Error('gone')
+      const { left, top, width, height } = layerBox(found, current)
+      return { left, top, width, height }
+    }
+    const without = removeLayer(document, 1)
+    for (const id of [2, 3]) expect(box(without, id)).toEqual(box(document, id))
+    // And one outside the canvas is not pulled in by a nudge
+    expect(moveLayer(document, 4, [-499, 100]).layers[3].origin).toEqual([-499, 100])
+  })
+
+  it('removes a web page’s setting, and never takes the key of one it only keeps', () => {
+    const page: MakerDocument = {
+      ...blank(),
+      media: { kind: 'web', file: 'index.html' },
+      source: { title: 'A', lastId: 0, properties: ['a', 'gal'], limits: [] },
+      properties: [{ name: 'a', text: 'A', type: 'bool', value: '1' }],
+    }
+    expect(removeUserProperty(page, 'a').properties).toEqual([])
+    expect(renameProperty(page, 'a', 'gal')).toEqual(page)
+    const renamed = renameProperty(page, 'a', 'b')
+    expect(renamed.properties[0]).toMatchObject({ name: 'b', source: 'a' })
+    expect(renameProperty(renamed, 'b', 'a').properties).toEqual(page.properties)
+  })
+
   it('takes the layer list order, top first, and stores it bottom first as scene.json draws', () => {
     const document = addParticleLayer(addTextLayer(structuredClone(picture)))
     const [image, text, particle] = document.layers.map((layer) => String(layer.id))
@@ -161,17 +214,12 @@ describe('rows under a layer', () => {
 })
 
 describe('what the editor offers', () => {
-  it('offers every effect the renderer draws with picture inputs, leaving out only Refraction', () => {
+  it('offers every shipped effect, now that the renderer draws them all', () => {
     const offered = MAKER_EFFECT_GROUPS.flatMap(({ effects }) => effects.map(({ id }) => id))
-    expect(offered.toSorted()).toEqual(
-      MAKER_EFFECTS.filter(({ id, support }) => support !== 'broken' || id === 'blendgradient')
-        .map(({ id }) => id)
-        .filter((id) => id !== 'refraction')
-        .toSorted(),
-    )
+    expect(offered.toSorted()).toEqual(MAKER_EFFECTS.map(({ id }) => id).toSorted())
     const reflection = MAKER_EFFECTS.find(({ id }) => id === 'reflection')
     expect(reflection && makerEffectSummary(reflection)).toBe(
-      'Adds a reflection effect to the image. Draw a mask to define where the reflection should appear.',
+      'Adds a reflection effect to the image. Uses a painted mask to define where the reflection should appear.',
     )
     expect(MAKER_PARTICLE_OPTIONS.every(({ support }) => support !== 'broken')).toBe(true)
   })
@@ -664,7 +712,7 @@ describe('groups', () => {
   })
 
   it('lets a composition layer hold layers and move them, as a group does', () => {
-    const composed = addCompositionLayer(structuredClone(picture))
+    const composed = addEffectLayer(structuredClone(picture), 'composition')
     const [member, composition] = composed.layers.map(({ id }) => id)
     const held = setLayerGroup(composed, member, composition)
     const moved = moveLayer(held, composition, [1060, 640])
@@ -896,7 +944,24 @@ describe('editedAgo', () => {
 
 describe('picking a sound', () => {
   it('turns away a file that is not audio, or is empty, before reading it', async () => {
-    await expect(pickSound(new File(['x'], 'notes.txt'))).rejects.toThrow('MP3, OGG or WAV')
+    await expect(pickSound(new File(['x'], 'notes.txt'))).rejects.toThrow('MP3, OGG, WAV or FLAC')
     await expect(pickSound(new File([], 'rain.mp3'))).rejects.toThrow('empty')
+  })
+})
+
+describe('layers that cover everything', () => {
+  const covered = addEffectLayer(structuredClone(picture), 'screen')
+  const layer = covered.layers.at(-1)
+  if (layer?.kind !== 'image') throw new Error('expected a layer for effects')
+
+  it('stay in place and let clicks through to the layers below', () => {
+    expect(moveLayer(covered, layer.id, [0, 0])).toBe(covered)
+    expect(layerAt(covered, 320, 180, null)?.id).not.toBe(layer.id)
+    expect(layerKind(layer)).toBe('screen')
+  })
+
+  it('animate their look and effects, but have no place to animate', () => {
+    const properties = new Set(channels(layer).map(({ property }) => property))
+    expect([...properties]).toEqual(['alpha', 'brightness', 'color', 'visible'])
   })
 })

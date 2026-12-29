@@ -1,5 +1,5 @@
 {
-  "wallpaper_engine_version": "2.8.52",
+  "wallpaper_engine_version": "2.9.74",
   "locale": "en-us",
   "effects": [
     {
@@ -67,7 +67,7 @@
       "name_key": "ui_editor_effect_blend_title",
       "name": "Blend",
       "description_key": "ui_editor_effect_blend_description",
-      "description": "Blend two images or image layers with various blend modes.",
+      "description": "Blends up to six images or image layers onto the layer with various blend modes.",
       "replacementkey": "blend",
       "group": "colorize",
       "version": 1,
@@ -656,7 +656,7 @@
       "name_key": "ui_editor_effect_blend_gradient_title",
       "name": "Blend Gradient",
       "description_key": "ui_editor_effect_blend_gradient_description",
-      "description": "Blend two images together, modulated by a gradient mask.",
+      "description": "Blends two images together, modulated by a gradient mask.",
       "replacementkey": "blendgradient",
       "group": "colorize",
       "version": 1,
@@ -1055,7 +1055,7 @@
       "name_key": "ui_editor_effect_blur_title",
       "name": "Blur",
       "description_key": "ui_editor_effect_blur_description",
-      "description": "Apply coarse gaussian blur to the image. Supports an optional mask.",
+      "description": "Applies a coarse Gaussian blur to the image. Supports an optional mask.",
       "replacementkey": "blur",
       "group": "blur",
       "version": 1,
@@ -1584,7 +1584,7 @@
       "name_key": "ui_editor_effect_blur_precise_title",
       "name": "Blur (Precise)",
       "description_key": "ui_editor_effect_blur_precise_description",
-      "description": "Apply gaussian blur to the image in full resolution. Supports an optional mask.",
+      "description": "Applies a Gaussian blur to the image at full resolution. Supports an optional mask.",
       "replacementkey": "blur_precise",
       "group": "blur",
       "version": 1,
@@ -1939,7 +1939,7 @@
       "name_key": "ui_editor_effect_blur_radial_title",
       "name": "Radial Blur",
       "description_key": "ui_editor_effect_blur_radial_description",
-      "description": "Apply radial blur to the entire image. Supports an optional mask.",
+      "description": "Applies radial blur to the entire image. Supports an optional mask.",
       "replacementkey": "blur_radial",
       "group": "blur",
       "version": 1,
@@ -2110,7 +2110,7 @@
       "name_key": "ui_editor_effect_chromatic_abberation_title",
       "name": "Chromatic Aberration",
       "description_key": "ui_editor_effect_chromatic_abberation_description",
-      "description": "Chromatic image distortion with different colors and directions.",
+      "description": "Distorts the image with different colors and directions.",
       "replacementkey": "chromatic_aberration",
       "group": "colorize",
       "version": 1,
@@ -3016,7 +3016,7 @@
       "name_key": "ui_editor_effect_color_key_title",
       "name": "Color Key",
       "description_key": "ui_editor_effect_color_key_description",
-      "description": "Mask a part of the image that matches a color of choice.",
+      "description": "Masks a part of the image that matches a color of choice.",
       "replacementkey": "colorkey",
       "group": "colorize",
       "version": 1,
@@ -3931,6 +3931,26 @@
                   "uniform": "g_Center",
                   "glsl_type": "float",
                   "label": "Center"
+                },
+                {
+                  "id": "zoom",
+                  "type": "number",
+                  "default": 1,
+                  "source": "effects/depthparallax/shaders/effects/depthparallax.frag",
+                  "line": 11,
+                  "preprocessor_branches": [],
+                  "metadata": {
+                    "material": "zoom",
+                    "label": "ui_editor_properties_zoom",
+                    "default": 1,
+                    "range": [
+                      0.25,
+                      2.0
+                    ]
+                  },
+                  "uniform": "g_Zoom",
+                  "glsl_type": "float",
+                  "label": "Zoom"
                 }
               ],
               "textures": [
@@ -3994,6 +4014,352 @@
                     {
                       "source": "effects/depthparallax/shaders/effects/depthparallax.frag",
                       "line": 6,
+                      "preprocessor_branches": [],
+                      "metadata": {
+                        "label": "ui_editor_properties_opacity_mask",
+                        "mode": "opacitymask",
+                        "combo": "MASK",
+                        "paintdefaultcolor": "0 0 0 1"
+                      },
+                      "uniform": "g_Texture2",
+                      "glsl_type": "sampler2D",
+                      "label": "Opacity mask"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "depthshimmer",
+      "file": "effects/depthshimmer/effect.json",
+      "name_key": "ui_editor_effect_depth_shimmer_title",
+      "name": "Depth Shimmer",
+      "description_key": "ui_editor_effect_depth_shimmer_description",
+      "description": "Sweeps a shimmering wave front through the scene by distance rather than across the screen, using a depth map that you can generate automatically, draw or import.",
+      "replacementkey": "depthshimmer",
+      "group": "animate",
+      "version": 1,
+      "performance": null,
+      "preview": "preview/project.json",
+      "strict_json": true,
+      "dependencies": [
+        "materials/effects/depthshimmer.json",
+        "shaders/effects/depthshimmer.frag",
+        "shaders/effects/depthshimmer.vert"
+      ],
+      "passes": [
+        {
+          "index": 0,
+          "material": "materials/effects/depthshimmer.json",
+          "material_passes": [
+            {
+              "shader": "effects/depthshimmer",
+              "shaders_found": [
+                "effects/depthshimmer/shaders/effects/depthshimmer.vert",
+                "effects/depthshimmer/shaders/effects/depthshimmer.frag"
+              ],
+              "properties": [
+                {
+                  "id": "BLENDMODE",
+                  "type": "imageblending",
+                  "default": 32,
+                  "source": "effects/depthshimmer/shaders/effects/depthshimmer.frag",
+                  "line": 2,
+                  "preprocessor_branches": [],
+                  "metadata": {
+                    "material": "ui_editor_properties_blend_mode",
+                    "combo": "BLENDMODE",
+                    "type": "imageblending",
+                    "default": 32
+                  },
+                  "directive": "COMBO",
+                  "label": "Blend mode"
+                },
+                {
+                  "id": "speed",
+                  "type": "number",
+                  "default": 0.3,
+                  "source": "effects/depthshimmer/shaders/effects/depthshimmer.frag",
+                  "line": 13,
+                  "preprocessor_branches": [],
+                  "metadata": {
+                    "material": "speed",
+                    "label": "ui_editor_properties_speed",
+                    "default": 0.3,
+                    "range": [
+                      0.0,
+                      3.0
+                    ]
+                  },
+                  "uniform": "u_speed",
+                  "glsl_type": "float",
+                  "label": "Speed"
+                },
+                {
+                  "id": "granularity",
+                  "type": "number",
+                  "default": 1,
+                  "source": "effects/depthshimmer/shaders/effects/depthshimmer.frag",
+                  "line": 14,
+                  "preprocessor_branches": [],
+                  "metadata": {
+                    "material": "granularity",
+                    "label": "ui_editor_properties_granularity",
+                    "default": 1,
+                    "range": [
+                      0.25,
+                      8.0
+                    ]
+                  },
+                  "uniform": "u_depthScale",
+                  "glsl_type": "float",
+                  "label": "Granularity"
+                },
+                {
+                  "id": "width",
+                  "type": "number",
+                  "default": 0.15,
+                  "source": "effects/depthshimmer/shaders/effects/depthshimmer.frag",
+                  "line": 15,
+                  "preprocessor_branches": [],
+                  "metadata": {
+                    "material": "width",
+                    "label": "ui_editor_properties_width",
+                    "default": 0.15,
+                    "range": [
+                      0.01,
+                      1.0
+                    ]
+                  },
+                  "uniform": "u_width",
+                  "glsl_type": "float",
+                  "label": "Width"
+                },
+                {
+                  "id": "delay",
+                  "type": "number",
+                  "default": 2,
+                  "source": "effects/depthshimmer/shaders/effects/depthshimmer.frag",
+                  "line": 16,
+                  "preprocessor_branches": [],
+                  "metadata": {
+                    "material": "delay",
+                    "label": "ui_editor_properties_delay",
+                    "default": 2,
+                    "range": [
+                      1.0,
+                      5.0
+                    ]
+                  },
+                  "uniform": "u_delay",
+                  "glsl_type": "float",
+                  "label": "Delay"
+                },
+                {
+                  "id": "brightness",
+                  "type": "number",
+                  "default": 1,
+                  "source": "effects/depthshimmer/shaders/effects/depthshimmer.frag",
+                  "line": 17,
+                  "preprocessor_branches": [],
+                  "metadata": {
+                    "material": "brightness",
+                    "label": "ui_editor_properties_brightness",
+                    "default": 1,
+                    "range": [
+                      0.0,
+                      5.0
+                    ]
+                  },
+                  "uniform": "u_amount",
+                  "glsl_type": "float",
+                  "label": "Brightness"
+                },
+                {
+                  "id": "color",
+                  "type": "color",
+                  "default": "1 1 1",
+                  "source": "effects/depthshimmer/shaders/effects/depthshimmer.frag",
+                  "line": 18,
+                  "preprocessor_branches": [],
+                  "metadata": {
+                    "material": "color",
+                    "label": "ui_editor_properties_color",
+                    "default": "1 1 1",
+                    "type": "color"
+                  },
+                  "uniform": "u_color",
+                  "glsl_type": "vec3",
+                  "label": "Color"
+                },
+                {
+                  "id": "depthstart",
+                  "type": "number",
+                  "default": 1,
+                  "source": "effects/depthshimmer/shaders/effects/depthshimmer.frag",
+                  "line": 20,
+                  "preprocessor_branches": [],
+                  "metadata": {
+                    "material": "depthstart",
+                    "label": "ui_editor_properties_depth_start",
+                    "default": 1,
+                    "range": [
+                      0.0,
+                      1.0
+                    ]
+                  },
+                  "uniform": "u_depthStart",
+                  "glsl_type": "float",
+                  "label": "Depth start"
+                },
+                {
+                  "id": "depthend",
+                  "type": "number",
+                  "default": 0.15,
+                  "source": "effects/depthshimmer/shaders/effects/depthshimmer.frag",
+                  "line": 21,
+                  "preprocessor_branches": [],
+                  "metadata": {
+                    "material": "depthend",
+                    "label": "ui_editor_properties_depth_end",
+                    "default": 0.15,
+                    "range": [
+                      0.0,
+                      1.0
+                    ]
+                  },
+                  "uniform": "u_depthEnd",
+                  "glsl_type": "float",
+                  "label": "Depth end"
+                },
+                {
+                  "id": "fadesides",
+                  "type": "number",
+                  "default": 0,
+                  "source": "effects/depthshimmer/shaders/effects/depthshimmer.frag",
+                  "line": 23,
+                  "preprocessor_branches": [],
+                  "metadata": {
+                    "material": "fadesides",
+                    "label": "ui_editor_properties_fade_sides",
+                    "default": 0,
+                    "range": [
+                      0.0,
+                      0.5
+                    ]
+                  },
+                  "uniform": "u_fadeSides",
+                  "glsl_type": "float",
+                  "label": "Fade sides"
+                },
+                {
+                  "id": "fadetop",
+                  "type": "number",
+                  "default": 0,
+                  "source": "effects/depthshimmer/shaders/effects/depthshimmer.frag",
+                  "line": 24,
+                  "preprocessor_branches": [],
+                  "metadata": {
+                    "material": "fadetop",
+                    "label": "ui_editor_properties_fade_top",
+                    "default": 0,
+                    "range": [
+                      0.0,
+                      1.0
+                    ]
+                  },
+                  "uniform": "u_fadeTop",
+                  "glsl_type": "float",
+                  "label": "Fade top"
+                },
+                {
+                  "id": "fadebottom",
+                  "type": "number",
+                  "default": 0,
+                  "source": "effects/depthshimmer/shaders/effects/depthshimmer.frag",
+                  "line": 25,
+                  "preprocessor_branches": [],
+                  "metadata": {
+                    "material": "fadebottom",
+                    "label": "ui_editor_properties_fade_bottom",
+                    "default": 0,
+                    "range": [
+                      0.0,
+                      1.0
+                    ]
+                  },
+                  "uniform": "u_fadeBottom",
+                  "glsl_type": "float",
+                  "label": "Fade bottom"
+                }
+              ],
+              "textures": [
+                {
+                  "index": 0,
+                  "source_kind": "pipeline_input",
+                  "shader_defaults": [],
+                  "resolved_default_tex": {},
+                  "enabling_combos": [],
+                  "annotations": [
+                    {
+                      "source": "effects/depthshimmer/shaders/effects/depthshimmer.frag",
+                      "line": 7,
+                      "preprocessor_branches": [],
+                      "metadata": {
+                        "material": "framebuffer",
+                        "label": "ui_editor_properties_framebuffer",
+                        "hidden": true
+                      },
+                      "uniform": "g_Texture0",
+                      "glsl_type": "sampler2D",
+                      "label": "Framebuffer"
+                    }
+                  ]
+                },
+                {
+                  "index": 1,
+                  "source_kind": "shader_default",
+                  "shader_defaults": [
+                    "util/black"
+                  ],
+                  "resolved_default_tex": {
+                    "util/black": "materials/util/black.tex"
+                  },
+                  "enabling_combos": [],
+                  "annotations": [
+                    {
+                      "source": "effects/depthshimmer/shaders/effects/depthshimmer.frag",
+                      "line": 8,
+                      "preprocessor_branches": [],
+                      "metadata": {
+                        "label": "ui_editor_properties_depth_map",
+                        "mode": "depth",
+                        "format": "r8",
+                        "default": "util/black",
+                        "paintdefaultcolor": "0 0 0 1"
+                      },
+                      "uniform": "g_Texture1",
+                      "glsl_type": "sampler2D",
+                      "label": "Depth map"
+                    }
+                  ]
+                },
+                {
+                  "index": 2,
+                  "source_kind": "user_or_pipeline_input",
+                  "shader_defaults": [],
+                  "resolved_default_tex": {},
+                  "enabling_combos": [
+                    "MASK"
+                  ],
+                  "annotations": [
+                    {
+                      "source": "effects/depthshimmer/shaders/effects/depthshimmer.frag",
+                      "line": 9,
                       "preprocessor_branches": [],
                       "metadata": {
                         "label": "ui_editor_properties_opacity_mask",
@@ -4893,7 +5259,7 @@
       "name_key": "ui_editor_effect_advanced_fluid_simulation_title",
       "name": "Advanced Fluid Simulation",
       "description_key": "ui_editor_effect_advanced_fluid_simulation_description",
-      "description": "Realistic fluid and smoke simulation with multiple mask and emission options.",
+      "description": "Simulates realistic fluid and smoke with multiple mask and emission options.",
       "replacementkey": "fluidsimulation",
       "group": "interactive",
       "version": 1,
@@ -4911,6 +5277,7 @@
         "materials/effects/fluidsimulation_pressure.json",
         "materials/effects/fluidsimulation_vorticity.json",
         "materials/effects/fluidsimulation_normal.json",
+        "shaders/effects/fluidsimulation_cursor.h",
         "shaders/effects/fluidsimulation_advection.frag",
         "shaders/effects/fluidsimulation_advection.vert",
         "shaders/effects/fluidsimulation_clear.frag",
@@ -5020,8 +5387,8 @@
                   "id": "cursorinfluence",
                   "type": "number",
                   "default": 1.0,
-                  "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_vorticity.vert",
-                  "line": 32,
+                  "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_cursor.h",
+                  "line": 4,
                   "preprocessor_branches": [],
                   "metadata": {
                     "material": "cursorinfluence",
@@ -5097,11 +5464,26 @@
                   "label": "Interactive"
                 },
                 {
+                  "id": "AMBIENTMOTION",
+                  "type": "combo",
+                  "default": 0,
+                  "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_vorticity.frag",
+                  "line": 5,
+                  "preprocessor_branches": [],
+                  "metadata": {
+                    "material": "ui_editor_properties_ambient_motion",
+                    "combo": "AMBIENTMOTION",
+                    "default": 0
+                  },
+                  "directive": "COMBO",
+                  "label": "Ambient motion"
+                },
+                {
                   "id": "curl",
                   "type": "number",
                   "default": 30.0,
                   "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_vorticity.frag",
-                  "line": 31,
+                  "line": 30,
                   "preprocessor_branches": [],
                   "metadata": {
                     "material": "curl",
@@ -5118,11 +5500,89 @@
                   "label": "Curling"
                 },
                 {
+                  "id": "ambientmotionstrength",
+                  "type": "number",
+                  "default": 8.0,
+                  "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_vorticity.frag",
+                  "line": 34,
+                  "preprocessor_branches": [
+                    "#if AMBIENTMOTION"
+                  ],
+                  "metadata": {
+                    "material": "ambientmotionstrength",
+                    "label": "ui_editor_properties_ambient_motion_strength",
+                    "default": 8.0,
+                    "range": [
+                      0.0,
+                      40.0
+                    ],
+                    "require": {
+                      "AMBIENTMOTION": 1
+                    },
+                    "group": "ui_editor_properties_ambient"
+                  },
+                  "uniform": "u_AmbientMotionStrength",
+                  "glsl_type": "float",
+                  "label": "Ambient motion strength"
+                },
+                {
+                  "id": "ambientmotionnoisescale",
+                  "type": "number",
+                  "default": 2.0,
+                  "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_vorticity.frag",
+                  "line": 35,
+                  "preprocessor_branches": [
+                    "#if AMBIENTMOTION"
+                  ],
+                  "metadata": {
+                    "material": "ambientmotionnoisescale",
+                    "label": "ui_editor_properties_motion_noise_scale",
+                    "default": 2.0,
+                    "range": [
+                      0.1,
+                      4.0
+                    ],
+                    "require": {
+                      "AMBIENTMOTION": 1
+                    },
+                    "group": "ui_editor_properties_ambient"
+                  },
+                  "uniform": "u_AmbientMotionNoiseScale",
+                  "glsl_type": "float",
+                  "label": "Motion noise scale"
+                },
+                {
+                  "id": "ambientmotionanimationspeed",
+                  "type": "number",
+                  "default": 1.0,
+                  "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_vorticity.frag",
+                  "line": 36,
+                  "preprocessor_branches": [
+                    "#if AMBIENTMOTION"
+                  ],
+                  "metadata": {
+                    "material": "ambientmotionanimationspeed",
+                    "label": "ui_editor_properties_motion_animation_speed",
+                    "default": 1.0,
+                    "range": [
+                      0.0,
+                      4.0
+                    ],
+                    "require": {
+                      "AMBIENTMOTION": 1
+                    },
+                    "group": "ui_editor_properties_ambient"
+                  },
+                  "uniform": "u_AmbientMotionAnimationSpeed",
+                  "glsl_type": "float",
+                  "label": "Motion animation speed"
+                },
+                {
                   "id": "emitterPos0",
                   "type": "vec2",
                   "default": "0.5 0.5",
                   "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_vorticity.frag",
-                  "line": 33,
+                  "line": 39,
                   "preprocessor_branches": [],
                   "metadata": {
                     "material": "emitterPos0",
@@ -5141,7 +5601,7 @@
                   "type": "number",
                   "default": 0.0,
                   "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_vorticity.frag",
-                  "line": 34,
+                  "line": 40,
                   "preprocessor_branches": [],
                   "metadata": {
                     "material": "emitterAngle0",
@@ -5160,7 +5620,7 @@
                   "type": "number",
                   "default": 0.05,
                   "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_vorticity.frag",
-                  "line": 35,
+                  "line": 41,
                   "preprocessor_branches": [],
                   "metadata": {
                     "material": "emitterSize0",
@@ -5181,7 +5641,7 @@
                   "type": "number",
                   "default": 100,
                   "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_vorticity.frag",
-                  "line": 36,
+                  "line": 42,
                   "preprocessor_branches": [],
                   "metadata": {
                     "material": "emitterSpeed0",
@@ -5202,7 +5662,7 @@
                   "type": "vec2",
                   "default": "0.5 0.7",
                   "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_vorticity.frag",
-                  "line": 38,
+                  "line": 44,
                   "preprocessor_branches": [],
                   "metadata": {
                     "material": "emitterPos1",
@@ -5221,7 +5681,7 @@
                   "type": "number",
                   "default": 0.0,
                   "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_vorticity.frag",
-                  "line": 39,
+                  "line": 45,
                   "preprocessor_branches": [],
                   "metadata": {
                     "material": "emitterAngle1",
@@ -5240,7 +5700,7 @@
                   "type": "number",
                   "default": 0.05,
                   "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_vorticity.frag",
-                  "line": 40,
+                  "line": 46,
                   "preprocessor_branches": [],
                   "metadata": {
                     "material": "emitterSize1",
@@ -5261,7 +5721,7 @@
                   "type": "number",
                   "default": 100,
                   "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_vorticity.frag",
-                  "line": 41,
+                  "line": 47,
                   "preprocessor_branches": [],
                   "metadata": {
                     "material": "emitterSpeed1",
@@ -5282,7 +5742,7 @@
                   "type": "vec2",
                   "default": "0.7 0.7",
                   "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_vorticity.frag",
-                  "line": 43,
+                  "line": 49,
                   "preprocessor_branches": [],
                   "metadata": {
                     "material": "emitterPos2",
@@ -5301,7 +5761,7 @@
                   "type": "number",
                   "default": 0.0,
                   "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_vorticity.frag",
-                  "line": 44,
+                  "line": 50,
                   "preprocessor_branches": [],
                   "metadata": {
                     "material": "emitterAngle2",
@@ -5320,7 +5780,7 @@
                   "type": "number",
                   "default": 0.05,
                   "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_vorticity.frag",
-                  "line": 45,
+                  "line": 51,
                   "preprocessor_branches": [],
                   "metadata": {
                     "material": "emitterSize2",
@@ -5341,7 +5801,7 @@
                   "type": "number",
                   "default": 100,
                   "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_vorticity.frag",
-                  "line": 46,
+                  "line": 52,
                   "preprocessor_branches": [],
                   "metadata": {
                     "material": "emitterSpeed2",
@@ -5362,7 +5822,7 @@
                   "type": "vec2",
                   "default": "0.7 0.5",
                   "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_vorticity.frag",
-                  "line": 48,
+                  "line": 54,
                   "preprocessor_branches": [],
                   "metadata": {
                     "material": "emitterPos3",
@@ -5381,7 +5841,7 @@
                   "type": "number",
                   "default": 0.0,
                   "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_vorticity.frag",
-                  "line": 49,
+                  "line": 55,
                   "preprocessor_branches": [],
                   "metadata": {
                     "material": "emitterAngle3",
@@ -5400,7 +5860,7 @@
                   "type": "number",
                   "default": 0.05,
                   "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_vorticity.frag",
-                  "line": 50,
+                  "line": 56,
                   "preprocessor_branches": [],
                   "metadata": {
                     "material": "emitterSize3",
@@ -5421,7 +5881,7 @@
                   "type": "number",
                   "default": 100,
                   "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_vorticity.frag",
-                  "line": 51,
+                  "line": 57,
                   "preprocessor_branches": [],
                   "metadata": {
                     "material": "emitterSpeed3",
@@ -5442,7 +5902,7 @@
                   "type": "vec2",
                   "default": "0.1 0.1",
                   "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_vorticity.frag",
-                  "line": 53,
+                  "line": 59,
                   "preprocessor_branches": [],
                   "metadata": {
                     "material": "lineEmitterPosA0",
@@ -5460,7 +5920,7 @@
                   "type": "vec2",
                   "default": "0.4 0.1",
                   "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_vorticity.frag",
-                  "line": 54,
+                  "line": 60,
                   "preprocessor_branches": [],
                   "metadata": {
                     "material": "lineEmitterPosB0",
@@ -5478,7 +5938,7 @@
                   "type": "number",
                   "default": 0.0,
                   "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_vorticity.frag",
-                  "line": 55,
+                  "line": 61,
                   "preprocessor_branches": [],
                   "metadata": {
                     "material": "lineEmitterAngle0",
@@ -5497,7 +5957,7 @@
                   "type": "number",
                   "default": 0.02,
                   "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_vorticity.frag",
-                  "line": 56,
+                  "line": 62,
                   "preprocessor_branches": [],
                   "metadata": {
                     "material": "lineEmitterSize0",
@@ -5518,7 +5978,7 @@
                   "type": "number",
                   "default": 100,
                   "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_vorticity.frag",
-                  "line": 57,
+                  "line": 63,
                   "preprocessor_branches": [],
                   "metadata": {
                     "material": "lineEmitterSpeed0",
@@ -5539,7 +5999,7 @@
                   "type": "vec2",
                   "default": "0.1 0.2",
                   "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_vorticity.frag",
-                  "line": 59,
+                  "line": 65,
                   "preprocessor_branches": [],
                   "metadata": {
                     "material": "lineEmitterPosA1",
@@ -5557,7 +6017,7 @@
                   "type": "vec2",
                   "default": "0.4 0.2",
                   "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_vorticity.frag",
-                  "line": 60,
+                  "line": 66,
                   "preprocessor_branches": [],
                   "metadata": {
                     "material": "lineEmitterPosB1",
@@ -5575,7 +6035,7 @@
                   "type": "number",
                   "default": 0.0,
                   "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_vorticity.frag",
-                  "line": 61,
+                  "line": 67,
                   "preprocessor_branches": [],
                   "metadata": {
                     "material": "lineEmitterAngle1",
@@ -5594,7 +6054,7 @@
                   "type": "number",
                   "default": 0.02,
                   "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_vorticity.frag",
-                  "line": 62,
+                  "line": 68,
                   "preprocessor_branches": [],
                   "metadata": {
                     "material": "lineEmitterSize1",
@@ -5615,7 +6075,7 @@
                   "type": "number",
                   "default": 100,
                   "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_vorticity.frag",
-                  "line": 63,
+                  "line": 69,
                   "preprocessor_branches": [],
                   "metadata": {
                     "material": "lineEmitterSpeed1",
@@ -5636,7 +6096,7 @@
                   "type": "vec2",
                   "default": "0.1 0.3",
                   "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_vorticity.frag",
-                  "line": 65,
+                  "line": 71,
                   "preprocessor_branches": [],
                   "metadata": {
                     "material": "lineEmitterPosA2",
@@ -5654,7 +6114,7 @@
                   "type": "vec2",
                   "default": "0.4 0.3",
                   "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_vorticity.frag",
-                  "line": 66,
+                  "line": 72,
                   "preprocessor_branches": [],
                   "metadata": {
                     "material": "lineEmitterPosB2",
@@ -5672,7 +6132,7 @@
                   "type": "number",
                   "default": 0.0,
                   "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_vorticity.frag",
-                  "line": 67,
+                  "line": 73,
                   "preprocessor_branches": [],
                   "metadata": {
                     "material": "lineEmitterAngle2",
@@ -5691,7 +6151,7 @@
                   "type": "number",
                   "default": 0.02,
                   "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_vorticity.frag",
-                  "line": 68,
+                  "line": 74,
                   "preprocessor_branches": [],
                   "metadata": {
                     "material": "lineEmitterSize2",
@@ -5712,7 +6172,7 @@
                   "type": "number",
                   "default": 100,
                   "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_vorticity.frag",
-                  "line": 69,
+                  "line": 75,
                   "preprocessor_branches": [],
                   "metadata": {
                     "material": "lineEmitterSpeed2",
@@ -5743,7 +6203,7 @@
                   "annotations": [
                     {
                       "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_vorticity.frag",
-                      "line": 11,
+                      "line": 12,
                       "preprocessor_branches": [],
                       "metadata": {
                         "hidden": true
@@ -5767,7 +6227,7 @@
                   "annotations": [
                     {
                       "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_vorticity.frag",
-                      "line": 12,
+                      "line": 13,
                       "preprocessor_branches": [],
                       "metadata": {
                         "hidden": true
@@ -5791,7 +6251,7 @@
                   "annotations": [
                     {
                       "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_vorticity.frag",
-                      "line": 13,
+                      "line": 14,
                       "preprocessor_branches": [],
                       "metadata": {
                         "hidden": true,
@@ -6712,6 +7172,56 @@
                   "label": "Perspective rendering"
                 },
                 {
+                  "id": "cursorinfluence",
+                  "type": "number",
+                  "default": 1.0,
+                  "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_cursor.h",
+                  "line": 4,
+                  "preprocessor_branches": [
+                    "#if DYE && INTERACTIVE"
+                  ],
+                  "metadata": {
+                    "material": "cursorinfluence",
+                    "label": "ui_editor_properties_cursor_influence",
+                    "default": 1.0,
+                    "range": [
+                      0.0,
+                      2.0
+                    ],
+                    "group": "ui_editor_properties_simulation"
+                  },
+                  "uniform": "u_CursorInfluence",
+                  "glsl_type": "float",
+                  "label": "Cursor influence"
+                },
+                {
+                  "id": "cursorclearing",
+                  "type": "number",
+                  "default": 0.95,
+                  "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_advection.vert",
+                  "line": 22,
+                  "preprocessor_branches": [
+                    "#if DYE && INTERACTIVE"
+                  ],
+                  "metadata": {
+                    "material": "cursorclearing",
+                    "label": "ui_editor_properties_cursor_clearing",
+                    "default": 0.95,
+                    "range": [
+                      0.0,
+                      1.0
+                    ],
+                    "group": "ui_editor_properties_simulation",
+                    "require": {
+                      "DYE": 1,
+                      "INTERACTIVE": 1
+                    }
+                  },
+                  "uniform": "u_CursorClearing",
+                  "glsl_type": "float",
+                  "label": "Cursor clearing"
+                },
+                {
                   "id": "POINTEMITTER",
                   "type": "options",
                   "default": 1,
@@ -6796,11 +7306,125 @@
                   ]
                 },
                 {
+                  "id": "AMBIENTDENSITY",
+                  "type": "combo",
+                  "default": 0,
+                  "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_advection.frag",
+                  "line": 5,
+                  "preprocessor_branches": [],
+                  "metadata": {
+                    "material": "ui_editor_properties_ambient_density",
+                    "combo": "AMBIENTDENSITY",
+                    "default": 0,
+                    "require": {
+                      "DYE": 1
+                    }
+                  },
+                  "directive": "COMBO",
+                  "label": "Ambient density"
+                },
+                {
+                  "id": "INTERACTIVE",
+                  "type": "combo",
+                  "default": 1,
+                  "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_advection.frag",
+                  "line": 6,
+                  "preprocessor_branches": [],
+                  "metadata": {
+                    "material": "ui_editor_properties_interactive",
+                    "combo": "INTERACTIVE",
+                    "default": 1
+                  },
+                  "directive": "COMBO",
+                  "label": "Interactive"
+                },
+                {
+                  "id": "ambientdensitystrength",
+                  "type": "number",
+                  "default": 0.55,
+                  "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_advection.frag",
+                  "line": 23,
+                  "preprocessor_branches": [
+                    "#if DYE && AMBIENTDENSITY"
+                  ],
+                  "metadata": {
+                    "material": "ambientdensitystrength",
+                    "label": "ui_editor_properties_ambient_density_amount",
+                    "default": 0.55,
+                    "range": [
+                      0.0,
+                      1.0
+                    ],
+                    "group": "ui_editor_properties_ambient",
+                    "require": {
+                      "DYE": 1,
+                      "AMBIENTDENSITY": 1
+                    }
+                  },
+                  "uniform": "u_AmbientDensity",
+                  "glsl_type": "float",
+                  "label": "Ambient density amount"
+                },
+                {
+                  "id": "ambientdensitynoisescale",
+                  "type": "number",
+                  "default": 2.0,
+                  "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_advection.frag",
+                  "line": 24,
+                  "preprocessor_branches": [
+                    "#if DYE && AMBIENTDENSITY"
+                  ],
+                  "metadata": {
+                    "material": "ambientdensitynoisescale",
+                    "label": "ui_editor_properties_density_noise_scale",
+                    "default": 2.0,
+                    "range": [
+                      0.1,
+                      4.0
+                    ],
+                    "group": "ui_editor_properties_ambient",
+                    "require": {
+                      "DYE": 1,
+                      "AMBIENTDENSITY": 1
+                    }
+                  },
+                  "uniform": "u_AmbientDensityNoiseScale",
+                  "glsl_type": "float",
+                  "label": "Density noise scale"
+                },
+                {
+                  "id": "ambientdensityanimationspeed",
+                  "type": "number",
+                  "default": 10.0,
+                  "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_advection.frag",
+                  "line": 25,
+                  "preprocessor_branches": [
+                    "#if DYE && AMBIENTDENSITY"
+                  ],
+                  "metadata": {
+                    "material": "ambientdensityanimationspeed",
+                    "label": "ui_editor_properties_density_animation_speed",
+                    "default": 10.0,
+                    "range": [
+                      0.0,
+                      10.0
+                    ],
+                    "group": "ui_editor_properties_ambient",
+                    "require": {
+                      "DYE": 1,
+                      "AMBIENTDENSITY": 1
+                    }
+                  },
+                  "uniform": "u_AmbientDensityAnimationSpeed",
+                  "glsl_type": "float",
+                  "label": "Density animation speed"
+                },
+                {
                   "id": "dissipationfactor",
                   "type": "number",
                   "default": 1.0,
                   "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_advection.frag",
-                  "line": 16,
+                  "line": 28,
                   "preprocessor_branches": [],
                   "metadata": {
                     "material": "dissipationfactor",
@@ -6821,7 +7445,7 @@
                   "type": "number",
                   "default": 1.0,
                   "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_advection.frag",
-                  "line": 17,
+                  "line": 29,
                   "preprocessor_branches": [],
                   "metadata": {
                     "material": "viscosityfactor",
@@ -6842,7 +7466,7 @@
                   "type": "number",
                   "default": 0.1,
                   "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_advection.frag",
-                  "line": 19,
+                  "line": 31,
                   "preprocessor_branches": [],
                   "metadata": {
                     "material": "lifetime",
@@ -6863,7 +7487,7 @@
                   "type": "number",
                   "default": 1.0,
                   "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_advection.frag",
-                  "line": 20,
+                  "line": 32,
                   "preprocessor_branches": [],
                   "metadata": {
                     "material": "saturation",
@@ -6883,7 +7507,7 @@
                   "type": "number",
                   "default": 3.141593,
                   "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_advection.frag",
-                  "line": 24,
+                  "line": 41,
                   "preprocessor_branches": [],
                   "metadata": {
                     "material": "forcedirection",
@@ -6902,7 +7526,7 @@
                   "type": "number",
                   "default": 0.0,
                   "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_advection.frag",
-                  "line": 25,
+                  "line": 42,
                   "preprocessor_branches": [],
                   "metadata": {
                     "material": "forcestrength",
@@ -6923,7 +7547,7 @@
                   "type": "vec2",
                   "default": "0.5 0.5",
                   "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_advection.frag",
-                  "line": 28,
+                  "line": 45,
                   "preprocessor_branches": [
                     "#if DYE"
                   ],
@@ -6940,7 +7564,7 @@
                   "type": "number",
                   "default": 0.05,
                   "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_advection.frag",
-                  "line": 29,
+                  "line": 46,
                   "preprocessor_branches": [
                     "#if DYE"
                   ],
@@ -6961,7 +7585,7 @@
                   "type": "color",
                   "default": "1 0 0",
                   "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_advection.frag",
-                  "line": 30,
+                  "line": 47,
                   "preprocessor_branches": [
                     "#if DYE"
                   ],
@@ -6981,7 +7605,7 @@
                   "type": "vec2",
                   "default": "0.5 0.7",
                   "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_advection.frag",
-                  "line": 32,
+                  "line": 49,
                   "preprocessor_branches": [
                     "#if DYE"
                   ],
@@ -6998,7 +7622,7 @@
                   "type": "number",
                   "default": 0.05,
                   "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_advection.frag",
-                  "line": 33,
+                  "line": 50,
                   "preprocessor_branches": [
                     "#if DYE"
                   ],
@@ -7019,7 +7643,7 @@
                   "type": "color",
                   "default": "0 1 0",
                   "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_advection.frag",
-                  "line": 34,
+                  "line": 51,
                   "preprocessor_branches": [
                     "#if DYE"
                   ],
@@ -7039,7 +7663,7 @@
                   "type": "vec2",
                   "default": "0.7 0.7",
                   "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_advection.frag",
-                  "line": 36,
+                  "line": 53,
                   "preprocessor_branches": [
                     "#if DYE"
                   ],
@@ -7056,7 +7680,7 @@
                   "type": "number",
                   "default": 0.05,
                   "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_advection.frag",
-                  "line": 37,
+                  "line": 54,
                   "preprocessor_branches": [
                     "#if DYE"
                   ],
@@ -7077,7 +7701,7 @@
                   "type": "color",
                   "default": "0 0 1",
                   "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_advection.frag",
-                  "line": 38,
+                  "line": 55,
                   "preprocessor_branches": [
                     "#if DYE"
                   ],
@@ -7097,7 +7721,7 @@
                   "type": "vec2",
                   "default": "0.7 0.5",
                   "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_advection.frag",
-                  "line": 40,
+                  "line": 57,
                   "preprocessor_branches": [
                     "#if DYE"
                   ],
@@ -7114,7 +7738,7 @@
                   "type": "number",
                   "default": 0.05,
                   "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_advection.frag",
-                  "line": 41,
+                  "line": 58,
                   "preprocessor_branches": [
                     "#if DYE"
                   ],
@@ -7135,7 +7759,7 @@
                   "type": "color",
                   "default": "1 1 0",
                   "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_advection.frag",
-                  "line": 42,
+                  "line": 59,
                   "preprocessor_branches": [
                     "#if DYE"
                   ],
@@ -7155,7 +7779,7 @@
                   "type": "vec2",
                   "default": "0.1 0.1",
                   "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_advection.frag",
-                  "line": 44,
+                  "line": 61,
                   "preprocessor_branches": [
                     "#if DYE"
                   ],
@@ -7172,7 +7796,7 @@
                   "type": "vec2",
                   "default": "0.4 0.1",
                   "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_advection.frag",
-                  "line": 45,
+                  "line": 62,
                   "preprocessor_branches": [
                     "#if DYE"
                   ],
@@ -7189,7 +7813,7 @@
                   "type": "number",
                   "default": 0.02,
                   "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_advection.frag",
-                  "line": 46,
+                  "line": 63,
                   "preprocessor_branches": [
                     "#if DYE"
                   ],
@@ -7206,7 +7830,7 @@
                   "type": "color",
                   "default": "0 1 1",
                   "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_advection.frag",
-                  "line": 47,
+                  "line": 64,
                   "preprocessor_branches": [
                     "#if DYE"
                   ],
@@ -7226,7 +7850,7 @@
                   "type": "vec2",
                   "default": "0.1 0.2",
                   "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_advection.frag",
-                  "line": 49,
+                  "line": 66,
                   "preprocessor_branches": [
                     "#if DYE"
                   ],
@@ -7243,7 +7867,7 @@
                   "type": "vec2",
                   "default": "0.4 0.2",
                   "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_advection.frag",
-                  "line": 50,
+                  "line": 67,
                   "preprocessor_branches": [
                     "#if DYE"
                   ],
@@ -7260,7 +7884,7 @@
                   "type": "number",
                   "default": 0.02,
                   "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_advection.frag",
-                  "line": 51,
+                  "line": 68,
                   "preprocessor_branches": [
                     "#if DYE"
                   ],
@@ -7277,7 +7901,7 @@
                   "type": "color",
                   "default": "1 1 0",
                   "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_advection.frag",
-                  "line": 52,
+                  "line": 69,
                   "preprocessor_branches": [
                     "#if DYE"
                   ],
@@ -7297,7 +7921,7 @@
                   "type": "vec2",
                   "default": "0.1 0.3",
                   "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_advection.frag",
-                  "line": 54,
+                  "line": 71,
                   "preprocessor_branches": [
                     "#if DYE"
                   ],
@@ -7314,7 +7938,7 @@
                   "type": "vec2",
                   "default": "0.4 0.3",
                   "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_advection.frag",
-                  "line": 55,
+                  "line": 72,
                   "preprocessor_branches": [
                     "#if DYE"
                   ],
@@ -7331,7 +7955,7 @@
                   "type": "number",
                   "default": 0.02,
                   "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_advection.frag",
-                  "line": 56,
+                  "line": 73,
                   "preprocessor_branches": [
                     "#if DYE"
                   ],
@@ -7348,7 +7972,7 @@
                   "type": "color",
                   "default": "1 0 1",
                   "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_advection.frag",
-                  "line": 57,
+                  "line": 74,
                   "preprocessor_branches": [
                     "#if DYE"
                   ],
@@ -7378,7 +8002,7 @@
                   "annotations": [
                     {
                       "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_advection.frag",
-                      "line": 8,
+                      "line": 10,
                       "preprocessor_branches": [],
                       "metadata": {
                         "hidden": true
@@ -7402,7 +8026,7 @@
                   "annotations": [
                     {
                       "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_advection.frag",
-                      "line": 9,
+                      "line": 11,
                       "preprocessor_branches": [],
                       "metadata": {
                         "hidden": true
@@ -7422,7 +8046,7 @@
                   "annotations": [
                     {
                       "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_advection.frag",
-                      "line": 10,
+                      "line": 12,
                       "preprocessor_branches": [],
                       "metadata": {
                         "hidden": true
@@ -7444,7 +8068,7 @@
                   "annotations": [
                     {
                       "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_advection.frag",
-                      "line": 11,
+                      "line": 13,
                       "preprocessor_branches": [],
                       "metadata": {
                         "label": "ui_editor_properties_collision_mask",
@@ -7473,7 +8097,7 @@
                   "annotations": [
                     {
                       "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_advection.frag",
-                      "line": 12,
+                      "line": 14,
                       "preprocessor_branches": [],
                       "metadata": {
                         "label": "ui_editor_properties_dye_emitter",
@@ -7488,6 +8112,33 @@
                       "uniform": "g_Texture4",
                       "glsl_type": "sampler2D",
                       "label": "Dye emitter"
+                    }
+                  ]
+                },
+                {
+                  "index": 5,
+                  "source_kind": "shader_default",
+                  "shader_defaults": [
+                    "util/noise"
+                  ],
+                  "resolved_default_tex": {
+                    "util/noise": "materials/util/noise.tex"
+                  },
+                  "enabling_combos": [],
+                  "annotations": [
+                    {
+                      "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_advection.frag",
+                      "line": 20,
+                      "preprocessor_branches": [
+                        "#if DYE && AMBIENTDENSITY"
+                      ],
+                      "metadata": {
+                        "hidden": true,
+                        "default": "util/noise"
+                      },
+                      "uniform": "g_Texture5",
+                      "glsl_type": "sampler2D",
+                      "label": null
                     }
                   ]
                 }
@@ -7538,6 +8189,56 @@
                   "label": "Perspective rendering"
                 },
                 {
+                  "id": "cursorinfluence",
+                  "type": "number",
+                  "default": 1.0,
+                  "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_cursor.h",
+                  "line": 4,
+                  "preprocessor_branches": [
+                    "#if DYE && INTERACTIVE"
+                  ],
+                  "metadata": {
+                    "material": "cursorinfluence",
+                    "label": "ui_editor_properties_cursor_influence",
+                    "default": 1.0,
+                    "range": [
+                      0.0,
+                      2.0
+                    ],
+                    "group": "ui_editor_properties_simulation"
+                  },
+                  "uniform": "u_CursorInfluence",
+                  "glsl_type": "float",
+                  "label": "Cursor influence"
+                },
+                {
+                  "id": "cursorclearing",
+                  "type": "number",
+                  "default": 0.95,
+                  "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_advection.vert",
+                  "line": 22,
+                  "preprocessor_branches": [
+                    "#if DYE && INTERACTIVE"
+                  ],
+                  "metadata": {
+                    "material": "cursorclearing",
+                    "label": "ui_editor_properties_cursor_clearing",
+                    "default": 0.95,
+                    "range": [
+                      0.0,
+                      1.0
+                    ],
+                    "group": "ui_editor_properties_simulation",
+                    "require": {
+                      "DYE": 1,
+                      "INTERACTIVE": 1
+                    }
+                  },
+                  "uniform": "u_CursorClearing",
+                  "glsl_type": "float",
+                  "label": "Cursor clearing"
+                },
+                {
                   "id": "POINTEMITTER",
                   "type": "options",
                   "default": 1,
@@ -7622,11 +8323,125 @@
                   ]
                 },
                 {
+                  "id": "AMBIENTDENSITY",
+                  "type": "combo",
+                  "default": 0,
+                  "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_advection.frag",
+                  "line": 5,
+                  "preprocessor_branches": [],
+                  "metadata": {
+                    "material": "ui_editor_properties_ambient_density",
+                    "combo": "AMBIENTDENSITY",
+                    "default": 0,
+                    "require": {
+                      "DYE": 1
+                    }
+                  },
+                  "directive": "COMBO",
+                  "label": "Ambient density"
+                },
+                {
+                  "id": "INTERACTIVE",
+                  "type": "combo",
+                  "default": 1,
+                  "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_advection.frag",
+                  "line": 6,
+                  "preprocessor_branches": [],
+                  "metadata": {
+                    "material": "ui_editor_properties_interactive",
+                    "combo": "INTERACTIVE",
+                    "default": 1
+                  },
+                  "directive": "COMBO",
+                  "label": "Interactive"
+                },
+                {
+                  "id": "ambientdensitystrength",
+                  "type": "number",
+                  "default": 0.55,
+                  "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_advection.frag",
+                  "line": 23,
+                  "preprocessor_branches": [
+                    "#if DYE && AMBIENTDENSITY"
+                  ],
+                  "metadata": {
+                    "material": "ambientdensitystrength",
+                    "label": "ui_editor_properties_ambient_density_amount",
+                    "default": 0.55,
+                    "range": [
+                      0.0,
+                      1.0
+                    ],
+                    "group": "ui_editor_properties_ambient",
+                    "require": {
+                      "DYE": 1,
+                      "AMBIENTDENSITY": 1
+                    }
+                  },
+                  "uniform": "u_AmbientDensity",
+                  "glsl_type": "float",
+                  "label": "Ambient density amount"
+                },
+                {
+                  "id": "ambientdensitynoisescale",
+                  "type": "number",
+                  "default": 2.0,
+                  "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_advection.frag",
+                  "line": 24,
+                  "preprocessor_branches": [
+                    "#if DYE && AMBIENTDENSITY"
+                  ],
+                  "metadata": {
+                    "material": "ambientdensitynoisescale",
+                    "label": "ui_editor_properties_density_noise_scale",
+                    "default": 2.0,
+                    "range": [
+                      0.1,
+                      4.0
+                    ],
+                    "group": "ui_editor_properties_ambient",
+                    "require": {
+                      "DYE": 1,
+                      "AMBIENTDENSITY": 1
+                    }
+                  },
+                  "uniform": "u_AmbientDensityNoiseScale",
+                  "glsl_type": "float",
+                  "label": "Density noise scale"
+                },
+                {
+                  "id": "ambientdensityanimationspeed",
+                  "type": "number",
+                  "default": 10.0,
+                  "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_advection.frag",
+                  "line": 25,
+                  "preprocessor_branches": [
+                    "#if DYE && AMBIENTDENSITY"
+                  ],
+                  "metadata": {
+                    "material": "ambientdensityanimationspeed",
+                    "label": "ui_editor_properties_density_animation_speed",
+                    "default": 10.0,
+                    "range": [
+                      0.0,
+                      10.0
+                    ],
+                    "group": "ui_editor_properties_ambient",
+                    "require": {
+                      "DYE": 1,
+                      "AMBIENTDENSITY": 1
+                    }
+                  },
+                  "uniform": "u_AmbientDensityAnimationSpeed",
+                  "glsl_type": "float",
+                  "label": "Density animation speed"
+                },
+                {
                   "id": "dissipationfactor",
                   "type": "number",
                   "default": 1.0,
                   "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_advection.frag",
-                  "line": 16,
+                  "line": 28,
                   "preprocessor_branches": [],
                   "metadata": {
                     "material": "dissipationfactor",
@@ -7647,7 +8462,7 @@
                   "type": "number",
                   "default": 1.0,
                   "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_advection.frag",
-                  "line": 17,
+                  "line": 29,
                   "preprocessor_branches": [],
                   "metadata": {
                     "material": "viscosityfactor",
@@ -7668,7 +8483,7 @@
                   "type": "number",
                   "default": 0.1,
                   "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_advection.frag",
-                  "line": 19,
+                  "line": 31,
                   "preprocessor_branches": [],
                   "metadata": {
                     "material": "lifetime",
@@ -7689,7 +8504,7 @@
                   "type": "number",
                   "default": 1.0,
                   "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_advection.frag",
-                  "line": 20,
+                  "line": 32,
                   "preprocessor_branches": [],
                   "metadata": {
                     "material": "saturation",
@@ -7709,7 +8524,7 @@
                   "type": "number",
                   "default": 3.141593,
                   "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_advection.frag",
-                  "line": 24,
+                  "line": 41,
                   "preprocessor_branches": [],
                   "metadata": {
                     "material": "forcedirection",
@@ -7728,7 +8543,7 @@
                   "type": "number",
                   "default": 0.0,
                   "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_advection.frag",
-                  "line": 25,
+                  "line": 42,
                   "preprocessor_branches": [],
                   "metadata": {
                     "material": "forcestrength",
@@ -7749,7 +8564,7 @@
                   "type": "vec2",
                   "default": "0.5 0.5",
                   "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_advection.frag",
-                  "line": 28,
+                  "line": 45,
                   "preprocessor_branches": [
                     "#if DYE"
                   ],
@@ -7766,7 +8581,7 @@
                   "type": "number",
                   "default": 0.05,
                   "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_advection.frag",
-                  "line": 29,
+                  "line": 46,
                   "preprocessor_branches": [
                     "#if DYE"
                   ],
@@ -7787,7 +8602,7 @@
                   "type": "color",
                   "default": "1 0 0",
                   "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_advection.frag",
-                  "line": 30,
+                  "line": 47,
                   "preprocessor_branches": [
                     "#if DYE"
                   ],
@@ -7807,7 +8622,7 @@
                   "type": "vec2",
                   "default": "0.5 0.7",
                   "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_advection.frag",
-                  "line": 32,
+                  "line": 49,
                   "preprocessor_branches": [
                     "#if DYE"
                   ],
@@ -7824,7 +8639,7 @@
                   "type": "number",
                   "default": 0.05,
                   "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_advection.frag",
-                  "line": 33,
+                  "line": 50,
                   "preprocessor_branches": [
                     "#if DYE"
                   ],
@@ -7845,7 +8660,7 @@
                   "type": "color",
                   "default": "0 1 0",
                   "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_advection.frag",
-                  "line": 34,
+                  "line": 51,
                   "preprocessor_branches": [
                     "#if DYE"
                   ],
@@ -7865,7 +8680,7 @@
                   "type": "vec2",
                   "default": "0.7 0.7",
                   "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_advection.frag",
-                  "line": 36,
+                  "line": 53,
                   "preprocessor_branches": [
                     "#if DYE"
                   ],
@@ -7882,7 +8697,7 @@
                   "type": "number",
                   "default": 0.05,
                   "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_advection.frag",
-                  "line": 37,
+                  "line": 54,
                   "preprocessor_branches": [
                     "#if DYE"
                   ],
@@ -7903,7 +8718,7 @@
                   "type": "color",
                   "default": "0 0 1",
                   "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_advection.frag",
-                  "line": 38,
+                  "line": 55,
                   "preprocessor_branches": [
                     "#if DYE"
                   ],
@@ -7923,7 +8738,7 @@
                   "type": "vec2",
                   "default": "0.7 0.5",
                   "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_advection.frag",
-                  "line": 40,
+                  "line": 57,
                   "preprocessor_branches": [
                     "#if DYE"
                   ],
@@ -7940,7 +8755,7 @@
                   "type": "number",
                   "default": 0.05,
                   "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_advection.frag",
-                  "line": 41,
+                  "line": 58,
                   "preprocessor_branches": [
                     "#if DYE"
                   ],
@@ -7961,7 +8776,7 @@
                   "type": "color",
                   "default": "1 1 0",
                   "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_advection.frag",
-                  "line": 42,
+                  "line": 59,
                   "preprocessor_branches": [
                     "#if DYE"
                   ],
@@ -7981,7 +8796,7 @@
                   "type": "vec2",
                   "default": "0.1 0.1",
                   "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_advection.frag",
-                  "line": 44,
+                  "line": 61,
                   "preprocessor_branches": [
                     "#if DYE"
                   ],
@@ -7998,7 +8813,7 @@
                   "type": "vec2",
                   "default": "0.4 0.1",
                   "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_advection.frag",
-                  "line": 45,
+                  "line": 62,
                   "preprocessor_branches": [
                     "#if DYE"
                   ],
@@ -8015,7 +8830,7 @@
                   "type": "number",
                   "default": 0.02,
                   "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_advection.frag",
-                  "line": 46,
+                  "line": 63,
                   "preprocessor_branches": [
                     "#if DYE"
                   ],
@@ -8032,7 +8847,7 @@
                   "type": "color",
                   "default": "0 1 1",
                   "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_advection.frag",
-                  "line": 47,
+                  "line": 64,
                   "preprocessor_branches": [
                     "#if DYE"
                   ],
@@ -8052,7 +8867,7 @@
                   "type": "vec2",
                   "default": "0.1 0.2",
                   "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_advection.frag",
-                  "line": 49,
+                  "line": 66,
                   "preprocessor_branches": [
                     "#if DYE"
                   ],
@@ -8069,7 +8884,7 @@
                   "type": "vec2",
                   "default": "0.4 0.2",
                   "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_advection.frag",
-                  "line": 50,
+                  "line": 67,
                   "preprocessor_branches": [
                     "#if DYE"
                   ],
@@ -8086,7 +8901,7 @@
                   "type": "number",
                   "default": 0.02,
                   "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_advection.frag",
-                  "line": 51,
+                  "line": 68,
                   "preprocessor_branches": [
                     "#if DYE"
                   ],
@@ -8103,7 +8918,7 @@
                   "type": "color",
                   "default": "1 1 0",
                   "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_advection.frag",
-                  "line": 52,
+                  "line": 69,
                   "preprocessor_branches": [
                     "#if DYE"
                   ],
@@ -8123,7 +8938,7 @@
                   "type": "vec2",
                   "default": "0.1 0.3",
                   "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_advection.frag",
-                  "line": 54,
+                  "line": 71,
                   "preprocessor_branches": [
                     "#if DYE"
                   ],
@@ -8140,7 +8955,7 @@
                   "type": "vec2",
                   "default": "0.4 0.3",
                   "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_advection.frag",
-                  "line": 55,
+                  "line": 72,
                   "preprocessor_branches": [
                     "#if DYE"
                   ],
@@ -8157,7 +8972,7 @@
                   "type": "number",
                   "default": 0.02,
                   "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_advection.frag",
-                  "line": 56,
+                  "line": 73,
                   "preprocessor_branches": [
                     "#if DYE"
                   ],
@@ -8174,7 +8989,7 @@
                   "type": "color",
                   "default": "1 0 1",
                   "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_advection.frag",
-                  "line": 57,
+                  "line": 74,
                   "preprocessor_branches": [
                     "#if DYE"
                   ],
@@ -8204,7 +9019,7 @@
                   "annotations": [
                     {
                       "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_advection.frag",
-                      "line": 8,
+                      "line": 10,
                       "preprocessor_branches": [],
                       "metadata": {
                         "hidden": true
@@ -8228,7 +9043,7 @@
                   "annotations": [
                     {
                       "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_advection.frag",
-                      "line": 9,
+                      "line": 11,
                       "preprocessor_branches": [],
                       "metadata": {
                         "hidden": true
@@ -8252,7 +9067,7 @@
                   "annotations": [
                     {
                       "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_advection.frag",
-                      "line": 10,
+                      "line": 12,
                       "preprocessor_branches": [],
                       "metadata": {
                         "hidden": true
@@ -8274,7 +9089,7 @@
                   "annotations": [
                     {
                       "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_advection.frag",
-                      "line": 11,
+                      "line": 13,
                       "preprocessor_branches": [],
                       "metadata": {
                         "label": "ui_editor_properties_collision_mask",
@@ -8303,7 +9118,7 @@
                   "annotations": [
                     {
                       "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_advection.frag",
-                      "line": 12,
+                      "line": 14,
                       "preprocessor_branches": [],
                       "metadata": {
                         "label": "ui_editor_properties_dye_emitter",
@@ -8318,6 +9133,33 @@
                       "uniform": "g_Texture4",
                       "glsl_type": "sampler2D",
                       "label": "Dye emitter"
+                    }
+                  ]
+                },
+                {
+                  "index": 5,
+                  "source_kind": "shader_default",
+                  "shader_defaults": [
+                    "util/noise"
+                  ],
+                  "resolved_default_tex": {
+                    "util/noise": "materials/util/noise.tex"
+                  },
+                  "enabling_combos": [],
+                  "annotations": [
+                    {
+                      "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_advection.frag",
+                      "line": 20,
+                      "preprocessor_branches": [
+                        "#if DYE && AMBIENTDENSITY"
+                      ],
+                      "metadata": {
+                        "hidden": true,
+                        "default": "util/noise"
+                      },
+                      "uniform": "g_Texture5",
+                      "glsl_type": "sampler2D",
+                      "label": null
                     }
                   ]
                 }
@@ -8563,7 +9405,7 @@
                   "type": "number",
                   "default": 1.0,
                   "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_combine.frag",
-                  "line": 30,
+                  "line": 18,
                   "preprocessor_branches": [],
                   "metadata": {
                     "material": "brightness",
@@ -8583,7 +9425,7 @@
                   "type": "number",
                   "default": 1.0,
                   "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_combine.frag",
-                  "line": 31,
+                  "line": 19,
                   "preprocessor_branches": [],
                   "metadata": {
                     "material": "opacity",
@@ -8603,7 +9445,7 @@
                   "type": "number",
                   "default": 1.0,
                   "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_combine.frag",
-                  "line": 32,
+                  "line": 20,
                   "preprocessor_branches": [],
                   "metadata": {
                     "material": "feather",
@@ -8623,7 +9465,7 @@
                   "type": "number",
                   "default": 0.0,
                   "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_combine.frag",
-                  "line": 33,
+                  "line": 21,
                   "preprocessor_branches": [],
                   "metadata": {
                     "material": "hue",
@@ -8643,7 +9485,7 @@
                   "type": "number",
                   "default": 0.5,
                   "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_combine.frag",
-                  "line": 45,
+                  "line": 33,
                   "preprocessor_branches": [
                     "#if LIGHTING"
                   ],
@@ -8666,7 +9508,7 @@
                   "type": "number",
                   "default": 0.5,
                   "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_combine.frag",
-                  "line": 46,
+                  "line": 34,
                   "preprocessor_branches": [
                     "#if LIGHTING"
                   ],
@@ -8699,7 +9541,7 @@
                   "annotations": [
                     {
                       "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_combine.frag",
-                      "line": 24,
+                      "line": 12,
                       "preprocessor_branches": [],
                       "metadata": {
                         "hidden": true
@@ -8723,7 +9565,7 @@
                   "annotations": [
                     {
                       "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_combine.frag",
-                      "line": 25,
+                      "line": 13,
                       "preprocessor_branches": [],
                       "metadata": {
                         "hidden": true
@@ -8752,7 +9594,7 @@
                   "annotations": [
                     {
                       "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_combine.frag",
-                      "line": 26,
+                      "line": 14,
                       "preprocessor_branches": [],
                       "metadata": {
                         "hidden": true
@@ -8776,7 +9618,7 @@
                   "annotations": [
                     {
                       "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_combine.frag",
-                      "line": 27,
+                      "line": 15,
                       "preprocessor_branches": [],
                       "metadata": {
                         "label": "ui_editor_properties_gradient_map",
@@ -8809,66 +9651,12 @@
                   "annotations": [
                     {
                       "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_combine.frag",
-                      "line": 28,
+                      "line": 16,
                       "preprocessor_branches": [],
                       "metadata": {
                         "hidden": true
                       },
                       "uniform": "g_Texture4",
-                      "glsl_type": "sampler2D",
-                      "label": null
-                    }
-                  ]
-                },
-                {
-                  "index": 6,
-                  "source_kind": "render_target",
-                  "shader_defaults": [
-                    "_rt_shadowAtlas"
-                  ],
-                  "resolved_default_tex": {
-                    "_rt_shadowAtlas": null
-                  },
-                  "enabling_combos": [],
-                  "annotations": [
-                    {
-                      "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_combine.frag",
-                      "line": 12,
-                      "preprocessor_branches": [
-                        "#if LIGHTS_SHADOW_MAPPING"
-                      ],
-                      "metadata": {
-                        "hidden": true,
-                        "default": "_rt_shadowAtlas"
-                      },
-                      "uniform": "g_Texture6",
-                      "glsl_type": "sampler2DComparison",
-                      "label": null
-                    }
-                  ]
-                },
-                {
-                  "index": 7,
-                  "source_kind": "render_target",
-                  "shader_defaults": [
-                    "_alias_lightCookie"
-                  ],
-                  "resolved_default_tex": {
-                    "_alias_lightCookie": null
-                  },
-                  "enabling_combos": [],
-                  "annotations": [
-                    {
-                      "source": "effects/fluidsimulation/shaders/effects/fluidsimulation_combine.frag",
-                      "line": 18,
-                      "preprocessor_branches": [
-                        "#if LIGHTS_COOKIE"
-                      ],
-                      "metadata": {
-                        "hidden": true,
-                        "default": "_alias_lightCookie"
-                      },
-                      "uniform": "g_Texture7",
                       "glsl_type": "sampler2D",
                       "label": null
                     }
@@ -9291,7 +10079,7 @@
       "name_key": "ui_editor_effect_glitter_title",
       "name": "Glitter",
       "description_key": "ui_editor_effect_glitter_description",
-      "description": "A glitter effect that produces random highlights.",
+      "description": "Produces random glitter highlights.",
       "replacementkey": "glitter",
       "group": "colorize",
       "version": 1,
@@ -9596,7 +10384,7 @@
       "name_key": "ui_editor_effect_godrays_title",
       "name": "God Rays",
       "description_key": "ui_editor_effect_godrays_description",
-      "description": "Add directional or circular god rays.",
+      "description": "Adds directional or radial god rays.",
       "replacementkey": "godrays",
       "group": "enhance",
       "version": 1,
@@ -10609,7 +11397,7 @@
       "name_key": "ui_editor_effect_light_shafts_title",
       "name": "Light Shafts",
       "description_key": "ui_editor_effect_light_shafts_description",
-      "description": "Add image-based light shafts with perspective support and multiple shapes.",
+      "description": "Adds procedural light shafts with perspective support and multiple shapes.",
       "replacementkey": "lightshafts",
       "group": "colorize",
       "version": 1,
@@ -11240,7 +12028,7 @@
       "name_key": "ui_editor_effect_local_contrast_title",
       "name": "Local Contrast",
       "description_key": "ui_editor_effect_local_contrast_description",
-      "description": "Apply a local contrast enhancement to the image.",
+      "description": "Applies a local contrast enhancement to the image.",
       "replacementkey": "localcontrast",
       "group": "enhance",
       "version": 1,
@@ -11857,7 +12645,7 @@
       "name_key": "ui_editor_effect_nitro_title",
       "name": "Nitro",
       "description_key": "ui_editor_effect_nitro_description",
-      "description": "Electrifying.",
+      "description": "Adds animated electric arcs.",
       "replacementkey": "nitro",
       "group": "colorize",
       "version": 1,
@@ -12360,7 +13148,7 @@
       "name_key": "ui_editor_effect_pulse_title",
       "name": "Pulse",
       "description_key": "ui_editor_effect_pulse_description",
-      "description": "Add flickering and pulsating light effects to the image.",
+      "description": "Adds flickering and pulsating light effects to the image.",
       "replacementkey": "pulse",
       "group": "animate",
       "version": 1,
@@ -12401,87 +13189,11 @@
                   "label": "Audio response"
                 },
                 {
-                  "id": "bounds",
-                  "type": "vec2",
-                  "default": "0 1",
-                  "source": "effects/pulse/shaders/effects/pulse.vert",
-                  "line": 19,
-                  "preprocessor_branches": [],
-                  "metadata": {
-                    "material": "bounds",
-                    "label": "ui_editor_properties_pulse_bounds",
-                    "default": "0 1"
-                  },
-                  "uniform": "g_PulseThresholds",
-                  "glsl_type": "vec2",
-                  "label": "Pulse bounds"
-                },
-                {
-                  "id": "speed",
-                  "type": "number",
-                  "default": 3,
-                  "source": "effects/pulse/shaders/effects/pulse.vert",
-                  "line": 20,
-                  "preprocessor_branches": [],
-                  "metadata": {
-                    "material": "speed",
-                    "label": "ui_editor_properties_pulse_speed",
-                    "default": 3,
-                    "range": [
-                      0,
-                      10
-                    ]
-                  },
-                  "uniform": "g_PulseSpeed",
-                  "glsl_type": "float",
-                  "label": "Pulse speed"
-                },
-                {
-                  "id": "phase",
-                  "type": "number",
-                  "default": 0,
-                  "source": "effects/pulse/shaders/effects/pulse.vert",
-                  "line": 21,
-                  "preprocessor_branches": [],
-                  "metadata": {
-                    "material": "phase",
-                    "label": "ui_editor_properties_time_offset",
-                    "default": 0,
-                    "range": [
-                      0,
-                      1
-                    ]
-                  },
-                  "uniform": "g_PulsePhase",
-                  "glsl_type": "float",
-                  "label": "Time offset"
-                },
-                {
-                  "id": "amount",
-                  "type": "number",
-                  "default": 1,
-                  "source": "effects/pulse/shaders/effects/pulse.vert",
-                  "line": 22,
-                  "preprocessor_branches": [],
-                  "metadata": {
-                    "material": "amount",
-                    "label": "ui_editor_properties_pulse_amount",
-                    "default": 1,
-                    "range": [
-                      0,
-                      2
-                    ]
-                  },
-                  "uniform": "g_PulseAmount",
-                  "glsl_type": "float",
-                  "label": "Pulse amount"
-                },
-                {
                   "id": "frequencymin",
                   "type": "integer",
                   "default": 0,
                   "source": "effects/pulse/shaders/effects/pulse.vert",
-                  "line": 28,
+                  "line": 21,
                   "preprocessor_branches": [
                     "#if AUDIOPROCESSING"
                   ],
@@ -12504,7 +13216,7 @@
                   "type": "integer",
                   "default": 1,
                   "source": "effects/pulse/shaders/effects/pulse.vert",
-                  "line": 29,
+                  "line": 22,
                   "preprocessor_branches": [
                     "#if AUDIOPROCESSING"
                   ],
@@ -12527,7 +13239,7 @@
                   "type": "number",
                   "default": 1.0,
                   "source": "effects/pulse/shaders/effects/pulse.vert",
-                  "line": 30,
+                  "line": 23,
                   "preprocessor_branches": [
                     "#if AUDIOPROCESSING"
                   ],
@@ -12549,7 +13261,7 @@
                   "type": "vec2",
                   "default": "0.5 1.0",
                   "source": "effects/pulse/shaders/effects/pulse.vert",
-                  "line": 31,
+                  "line": 24,
                   "preprocessor_branches": [
                     "#if AUDIOPROCESSING"
                   ],
@@ -12567,7 +13279,7 @@
                   "type": "number",
                   "default": 1,
                   "source": "effects/pulse/shaders/effects/pulse.vert",
-                  "line": 32,
+                  "line": 25,
                   "preprocessor_branches": [
                     "#if AUDIOPROCESSING"
                   ],
@@ -12637,7 +13349,7 @@
                   "type": "number",
                   "default": 3,
                   "source": "effects/pulse/shaders/effects/pulse.frag",
-                  "line": 18,
+                  "line": 20,
                   "preprocessor_branches": [],
                   "metadata": {
                     "material": "speed",
@@ -12657,7 +13369,7 @@
                   "type": "number",
                   "default": 0,
                   "source": "effects/pulse/shaders/effects/pulse.frag",
-                  "line": 19,
+                  "line": 21,
                   "preprocessor_branches": [],
                   "metadata": {
                     "material": "phase",
@@ -12677,7 +13389,7 @@
                   "type": "number",
                   "default": 1,
                   "source": "effects/pulse/shaders/effects/pulse.frag",
-                  "line": 20,
+                  "line": 22,
                   "preprocessor_branches": [],
                   "metadata": {
                     "material": "amount",
@@ -12697,7 +13409,7 @@
                   "type": "vec2",
                   "default": "0 1",
                   "source": "effects/pulse/shaders/effects/pulse.frag",
-                  "line": 21,
+                  "line": 23,
                   "preprocessor_branches": [],
                   "metadata": {
                     "material": "bounds",
@@ -12713,7 +13425,7 @@
                   "type": "number",
                   "default": 0.5,
                   "source": "effects/pulse/shaders/effects/pulse.frag",
-                  "line": 23,
+                  "line": 25,
                   "preprocessor_branches": [],
                   "metadata": {
                     "material": "noisespeed",
@@ -12733,7 +13445,7 @@
                   "type": "number",
                   "default": 0,
                   "source": "effects/pulse/shaders/effects/pulse.frag",
-                  "line": 24,
+                  "line": 26,
                   "preprocessor_branches": [],
                   "metadata": {
                     "material": "noiseamount",
@@ -12753,7 +13465,7 @@
                   "type": "number",
                   "default": 1,
                   "source": "effects/pulse/shaders/effects/pulse.frag",
-                  "line": 26,
+                  "line": 28,
                   "preprocessor_branches": [],
                   "metadata": {
                     "material": "power",
@@ -12773,7 +13485,7 @@
                   "type": "color",
                   "default": "1 1 1",
                   "source": "effects/pulse/shaders/effects/pulse.frag",
-                  "line": 27,
+                  "line": 29,
                   "preprocessor_branches": [],
                   "metadata": {
                     "material": "tintlow",
@@ -12790,7 +13502,7 @@
                   "type": "color",
                   "default": "1 1 1",
                   "source": "effects/pulse/shaders/effects/pulse.frag",
-                  "line": 28,
+                  "line": 30,
                   "preprocessor_branches": [],
                   "metadata": {
                     "material": "tinthigh",
@@ -12813,7 +13525,7 @@
                   "annotations": [
                     {
                       "source": "effects/pulse/shaders/effects/pulse.frag",
-                      "line": 12,
+                      "line": 14,
                       "preprocessor_branches": [],
                       "metadata": {
                         "hidden": true
@@ -12837,7 +13549,7 @@
                   "annotations": [
                     {
                       "source": "effects/pulse/shaders/effects/pulse.frag",
-                      "line": 13,
+                      "line": 15,
                       "preprocessor_branches": [],
                       "metadata": {
                         "label": "ui_editor_properties_noise",
@@ -12860,7 +13572,7 @@
                   "annotations": [
                     {
                       "source": "effects/pulse/shaders/effects/pulse.frag",
-                      "line": 14,
+                      "line": 16,
                       "preprocessor_branches": [],
                       "metadata": {
                         "label": "ui_editor_properties_opacity_mask",
@@ -12886,7 +13598,7 @@
       "name_key": "ui_editor_effect_reflection_title",
       "name": "Reflection",
       "description_key": "ui_editor_effect_reflection_description",
-      "description": "Adds a reflection effect to the image. Draw a mask to define where the reflection should appear.",
+      "description": "Adds a reflection effect to the image. Uses a painted mask to define where the reflection should appear.",
       "replacementkey": "reflection",
       "group": "colorize",
       "version": 1,
@@ -15185,7 +15897,7 @@
       "name_key": "ui_editor_effect_spin_title",
       "name": "Spin",
       "description_key": "ui_editor_effect_spin_description",
-      "description": "Spin the image.",
+      "description": "Spins a circular area of the image around a center point.",
       "replacementkey": "spin",
       "group": "animate",
       "version": 2,
@@ -15883,7 +16595,7 @@
       "name_key": "ui_editor_effect_tint_title",
       "name": "Tint",
       "description_key": "ui_editor_effect_tint_description",
-      "description": "Tint the image with a color of choice.",
+      "description": "Tints the image with a color of choice.",
       "replacementkey": "tint",
       "group": "colorize",
       "version": 1,
@@ -16019,7 +16731,7 @@
       "name_key": "ui_editor_effect_transform_title",
       "name": "Transform",
       "description_key": "ui_editor_effect_transform_description",
-      "description": "Apply scaling, rotation and offsets to the image.",
+      "description": "Applies scaling, rotation and offsets to the image.",
       "replacementkey": "transform",
       "group": "distort",
       "version": 1,
@@ -16546,7 +17258,7 @@
       "name_key": "ui_editor_effect_vhs_title",
       "name": "VHS",
       "description_key": "ui_editor_effect_vhs_description",
-      "description": "Distortion and colorization of an old video tape.",
+      "description": "Adds the distortion and colorization of an old video tape.",
       "replacementkey": "vhs",
       "group": "colorize",
       "version": 1,
@@ -17665,12 +18377,155 @@
       ]
     },
     {
+      "id": "wateroverlay",
+      "file": "effects/wateroverlay/effect.json",
+      "name_key": "ui_editor_effect_water_overlay_title",
+      "name": "Water Overlay",
+      "description_key": "ui_editor_effect_water_overlay_description",
+      "description": "Distorts the whole image with a gentle underwater shimmer that settles towards the edges.",
+      "replacementkey": "wateroverlay",
+      "group": "distort",
+      "version": 1,
+      "performance": null,
+      "preview": "preview/project.json",
+      "strict_json": true,
+      "dependencies": [
+        "materials/effects/wateroverlay.json",
+        "shaders/effects/wateroverlay.frag",
+        "shaders/effects/wateroverlay.vert"
+      ],
+      "passes": [
+        {
+          "index": 0,
+          "material": "materials/effects/wateroverlay.json",
+          "material_passes": [
+            {
+              "shader": "effects/wateroverlay",
+              "shaders_found": [
+                "effects/wateroverlay/shaders/effects/wateroverlay.vert",
+                "effects/wateroverlay/shaders/effects/wateroverlay.frag"
+              ],
+              "properties": [
+                {
+                  "id": "scale",
+                  "type": "number",
+                  "default": 0.666,
+                  "source": "effects/wateroverlay/shaders/effects/wateroverlay.frag",
+                  "line": 12,
+                  "preprocessor_branches": [],
+                  "metadata": {
+                    "material": "scale",
+                    "label": "ui_editor_properties_scale",
+                    "default": 0.666,
+                    "range": [
+                      0.1,
+                      2.0
+                    ]
+                  },
+                  "uniform": "u_scale",
+                  "glsl_type": "float",
+                  "label": "Scale"
+                },
+                {
+                  "id": "strength",
+                  "type": "number",
+                  "default": 0.3,
+                  "source": "effects/wateroverlay/shaders/effects/wateroverlay.frag",
+                  "line": 13,
+                  "preprocessor_branches": [],
+                  "metadata": {
+                    "material": "strength",
+                    "label": "ui_editor_properties_strength",
+                    "default": 0.3,
+                    "range": [
+                      0.0,
+                      1.0
+                    ]
+                  },
+                  "uniform": "u_strength",
+                  "glsl_type": "float",
+                  "label": "Strength"
+                },
+                {
+                  "id": "animationspeed",
+                  "type": "number",
+                  "default": 0.5,
+                  "source": "effects/wateroverlay/shaders/effects/wateroverlay.frag",
+                  "line": 14,
+                  "preprocessor_branches": [],
+                  "metadata": {
+                    "material": "animationspeed",
+                    "label": "ui_editor_properties_animation_speed",
+                    "default": 0.5,
+                    "range": [
+                      0.0,
+                      2.0
+                    ]
+                  },
+                  "uniform": "u_animationSpeed",
+                  "glsl_type": "float",
+                  "label": "Animation speed"
+                }
+              ],
+              "textures": [
+                {
+                  "index": 0,
+                  "source_kind": "pipeline_input",
+                  "shader_defaults": [],
+                  "resolved_default_tex": {},
+                  "enabling_combos": [],
+                  "annotations": [
+                    {
+                      "source": "effects/wateroverlay/shaders/effects/wateroverlay.frag",
+                      "line": 6,
+                      "preprocessor_branches": [],
+                      "metadata": {
+                        "hidden": true
+                      },
+                      "uniform": "g_Texture0",
+                      "glsl_type": "sampler2D",
+                      "label": null
+                    }
+                  ]
+                },
+                {
+                  "index": 1,
+                  "source_kind": "user_or_pipeline_input",
+                  "shader_defaults": [],
+                  "resolved_default_tex": {},
+                  "enabling_combos": [
+                    "MASK"
+                  ],
+                  "annotations": [
+                    {
+                      "source": "effects/wateroverlay/shaders/effects/wateroverlay.frag",
+                      "line": 7,
+                      "preprocessor_branches": [],
+                      "metadata": {
+                        "label": "ui_editor_properties_opacity_mask",
+                        "mode": "opacitymask",
+                        "combo": "MASK",
+                        "paintdefaultcolor": "0 0 0 1"
+                      },
+                      "uniform": "g_Texture1",
+                      "glsl_type": "sampler2D",
+                      "label": "Opacity mask"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
       "id": "waterripple",
       "file": "effects/waterripple/effect.json",
       "name_key": "ui_editor_effect_water_ripple_title",
       "name": "Water Ripple",
       "description_key": "ui_editor_effect_water_ripple_description",
-      "description": "Adds a ripple animation. Draw a mask to limit the animation to a specific area of the image.",
+      "description": "Adds a ripple animation. Uses a painted mask to limit the animation to a specific area of the image.",
       "replacementkey": "waterripple",
       "group": "animate",
       "version": 1,
@@ -17717,7 +18572,7 @@
                   "type": "number",
                   "default": 0.15,
                   "source": "effects/waterripple/shaders/effects/waterripple.vert",
-                  "line": 24,
+                  "line": 23,
                   "preprocessor_branches": [
                     "#if PERSPECTIVE == 0"
                   ],
@@ -17739,7 +18594,7 @@
                   "type": "number",
                   "default": 1,
                   "source": "effects/waterripple/shaders/effects/waterripple.vert",
-                  "line": 25,
+                  "line": 24,
                   "preprocessor_branches": [
                     "#if PERSPECTIVE == 0"
                   ],
@@ -17761,7 +18616,7 @@
                   "type": "number",
                   "default": 0,
                   "source": "effects/waterripple/shaders/effects/waterripple.vert",
-                  "line": 26,
+                  "line": 25,
                   "preprocessor_branches": [
                     "#if PERSPECTIVE == 0"
                   ],
@@ -17783,7 +18638,7 @@
                   "type": "number",
                   "default": 0,
                   "source": "effects/waterripple/shaders/effects/waterripple.vert",
-                  "line": 27,
+                  "line": 26,
                   "preprocessor_branches": [
                     "#if PERSPECTIVE == 0"
                   ],
@@ -17807,7 +18662,7 @@
                   "type": "number",
                   "default": 1,
                   "source": "effects/waterripple/shaders/effects/waterripple.vert",
-                  "line": 28,
+                  "line": 27,
                   "preprocessor_branches": [
                     "#if PERSPECTIVE == 0"
                   ],
@@ -17829,7 +18684,7 @@
                   "type": "vec2",
                   "default": "0 0",
                   "source": "effects/waterripple/shaders/effects/waterripple.vert",
-                  "line": 30,
+                  "line": 29,
                   "preprocessor_branches": [
                     "#if PERSPECTIVE == 0 → #else"
                   ],
@@ -17847,7 +18702,7 @@
                   "type": "vec2",
                   "default": "1 0",
                   "source": "effects/waterripple/shaders/effects/waterripple.vert",
-                  "line": 31,
+                  "line": 30,
                   "preprocessor_branches": [
                     "#if PERSPECTIVE == 0 → #else"
                   ],
@@ -17865,7 +18720,7 @@
                   "type": "vec2",
                   "default": "1 1",
                   "source": "effects/waterripple/shaders/effects/waterripple.vert",
-                  "line": 32,
+                  "line": 31,
                   "preprocessor_branches": [
                     "#if PERSPECTIVE == 0 → #else"
                   ],
@@ -17883,7 +18738,7 @@
                   "type": "vec2",
                   "default": "0 1",
                   "source": "effects/waterripple/shaders/effects/waterripple.vert",
-                  "line": 33,
+                  "line": 32,
                   "preprocessor_branches": [
                     "#if PERSPECTIVE == 0 → #else"
                   ],
@@ -18266,14 +19121,14 @@
                   ],
                   "metadata": {
                     "material": "direction2",
-                    "label": "direction2",
+                    "label": "ui_editor_properties_direction",
                     "default": 0,
                     "direction": true,
                     "group": "ui_editor_properties_wave_2"
                   },
                   "uniform": "g_Direction2",
                   "glsl_type": "float",
-                  "label": "direction2"
+                  "label": "Direction"
                 },
                 {
                   "id": "point0",

@@ -46,7 +46,8 @@ const writeScript = (bin: FakeBin, name: string, body: string) => {
  * value holding `exit-early` dies at once, as a backend that cannot
  * load its wallpaper does. A wallpaper folder holding `backend-stderr.txt` has
  * that written to stderr, and one holding `backend-exits` dies after writing it.
- * `--check-model` says every file is a model it can draw.
+ * `--check-model` says every file is a model it can draw, and `--help` names the features of
+ * Lovely 1.5.1.
  *
  * With `real`, the path of a real Lovely, it records its argv the
  * same way and then becomes that program, with the same pid and run marker.
@@ -59,6 +60,7 @@ export const writeFakeBackend = (bin: FakeBin, real?: string): string =>
       ...(real === undefined
         ? [
             'if [ "$*" = --version ]; then echo 0.0.0; exit 0; fi',
+            'if [ "$*" = --help ]; then echo "  Scene animation features: wraploop, layer-keyframes, animation-events"; exit 0; fi',
             'if [ "$1" = --check-model ]; then echo model; exit 0; fi',
           ]
         : []),

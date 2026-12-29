@@ -1,7 +1,8 @@
 import { PresetPreview } from './preset-preview'
 import { useState, type ComponentType } from 'react'
-import { Clock, Grid2X2, List, Search } from 'lucide-react'
+import { Clock, Disc3, Grid2X2, List, Music2, Search } from 'lucide-react'
 import { type MakerProject } from '@wallpaperx/contracts/maker'
+import { CUSTOM_PARTICLES } from '@wallpaperx/contracts/maker-particles'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -37,6 +38,12 @@ const assets: Asset[] = [
   },
   {
     category: 'Import',
+    name: 'Video',
+    kind: 'video',
+    description: 'Choose an MP4 to play as a picture, which effects then work on.',
+  },
+  {
+    category: 'Import',
     name: 'Puppet or 3D model',
     kind: 'model',
     description: 'Choose a model, scene package or puppet project.',
@@ -45,7 +52,7 @@ const assets: Asset[] = [
     category: 'Import',
     name: 'Sound',
     kind: 'sound',
-    description: 'Choose an MP3, OGG or WAV file.',
+    description: 'Choose an MP3, OGG, WAV or FLAC file.',
   },
   {
     category: 'Utilities',
@@ -73,6 +80,20 @@ const assets: Asset[] = [
   },
   {
     category: 'Utilities',
+    name: 'Post-processing',
+    kind: 'screen',
+    description:
+      'Apply effects to everything below it, across the screen. Best quality on any screen size.',
+  },
+  {
+    category: 'Utilities',
+    name: 'Full composition',
+    kind: 'canvas',
+    description:
+      'Apply effects to everything below it, lined up with the wallpaper. Best for painted masks.',
+  },
+  {
+    category: 'Utilities',
     name: 'Path',
     kind: 'path',
     description: 'Draw a curve and animate layers along it.',
@@ -81,7 +102,20 @@ const assets: Asset[] = [
     category: 'Utilities',
     name: 'Light',
     kind: 'light',
-    description: 'Light a 3D model with a point, spot, directional or tube light.',
+    description: 'Light 3D models and lit pictures with a point, spot, directional or tube light.',
+  },
+  {
+    category: 'Utilities',
+    name: 'Particle system',
+    kind: 'particle',
+    preset: CUSTOM_PARTICLES,
+    description: 'Build a particle system of your own from a simple one.',
+  },
+  {
+    category: 'Utilities',
+    name: 'Camera',
+    kind: 'camera',
+    description: 'Show the scene from another place, or fly through it along paths.',
   },
   {
     category: 'Presets',
@@ -90,6 +124,22 @@ const assets: Asset[] = [
     icon: Clock,
     preset: 'clock',
     description: 'A local clock with an editable SceneScript on its text.',
+  },
+  {
+    category: 'Presets',
+    name: 'Album cover',
+    kind: 'solid',
+    icon: Disc3,
+    preset: 'album',
+    description: 'The cover of the music playing, and a plain color without any.',
+  },
+  {
+    category: 'Presets',
+    name: 'Song',
+    kind: 'text',
+    icon: Music2,
+    preset: 'song',
+    description: 'The title and artist of the music playing, from an editable SceneScript.',
   },
   ...MAKER_PARTICLE_OPTIONS.map((preset): Asset => {
     const [group, name] = preset.label.split(': ')
@@ -104,13 +154,19 @@ const assets: Asset[] = [
   }),
 ]
 
+// What is drawn on or over a canvas, which a 3D scene has none of
+const FLAT: readonly NewLayerKind[] = ['path', 'screen', 'canvas']
+
 /** Search the same asset catalog in a gallery or compact list. */
 export function AssetBrowser({
+  cameras,
   project,
   live,
   onAdd,
   onClose,
 }: {
+  /** The renderer sees a scene through camera layers. */
+  cameras: boolean
   project: MakerProject
   live: boolean
   onAdd: AddAsset
@@ -119,18 +175,21 @@ export function AssetBrowser({
   const [query, setQuery] = useState('')
   const [chosen, setChosen] = useState<Asset>()
   const [list, setList] = useState(false)
-  const matches = assets.filter((item) =>
-    query
-      .trim()
-      .toLowerCase()
-      .split(/\s+/)
-      .every((word) =>
-        [item.category, item.name, item.kind, item.description]
-          .join(' ')
-          .toLowerCase()
-          .includes(word),
-      ),
-  )
+  const matches = assets
+    .filter(({ kind }) => cameras || kind !== 'camera')
+    .filter(({ kind }) => !project.document.space || !FLAT.includes(kind))
+    .filter((item) =>
+      query
+        .trim()
+        .toLowerCase()
+        .split(/\s+/)
+        .every((word) =>
+          [item.category, item.name, item.kind, item.description]
+            .join(' ')
+            .toLowerCase()
+            .includes(word),
+        ),
+    )
   const selected = chosen && matches.includes(chosen) ? chosen : matches[0]
   const icon = (asset: Asset) => asset.icon ?? LAYER_ICONS[asset.kind]
   const Icon = selected && (selected.icon ?? LAYER_ICONS[selected.kind])
@@ -243,7 +302,10 @@ export function AssetBrowser({
           </div>
           {selected && Icon && (
             <div className="space-y-3">
-              {live && selected.kind === 'particle' && selected.preset ? (
+              {live &&
+              selected.kind === 'particle' &&
+              selected.preset &&
+              selected.preset !== CUSTOM_PARTICLES ? (
                 <PresetPreview key={selected.preset} id={project.id} preset={selected.preset} />
               ) : (
                 <div className="bg-muted/60 text-muted-foreground flex aspect-video items-center justify-center rounded-md">

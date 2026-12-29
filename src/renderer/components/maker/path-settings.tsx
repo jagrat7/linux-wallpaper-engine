@@ -11,17 +11,14 @@ import { IconButton } from '@/components/ui/icon-button'
 import { SelectControl } from '@/components/settings/controls/select-control'
 import type { MakerChange } from '@/hooks/use-maker-editor'
 import { changeLayer } from '@/lib/maker'
-import { appendPoint, movePathHandle, removePoint, reversePath } from '@/lib/maker-paths'
+import { appendPoint, movePathHandle, removePoint, reversePath, stillPath } from '@/lib/maker-paths'
 import { InspectorRow } from './inspector-row'
-import { PANEL_FIELD } from './number-field'
-
-import { PathContext } from './path-context'
-import { Coords } from './path-coords'
-
-const FIELD = PANEL_FIELD + ' h-7 w-full max-w-none text-xs'
+import { PATH_FIELD, PathContext } from './path-context'
+import { PathCoords } from './path-coords'
 
 export function PathSettings({ path, change }: { path: MakerPath; change: MakerChange }) {
-  const { editing, edit, index, pick } = use(PathContext)
+  const { editing, edit, index, pick, timeline, supported } = use(PathContext)
+  const animated = Object.values(path.tracks ?? {}).some((keys) => keys.length)
   const pointLabel = useId()
   const point = path.points[index]
   const handles = pathHandles(path, index)
@@ -46,6 +43,18 @@ export function PathSettings({ path, change }: { path: MakerPath; change: MakerC
         <Spline />
         {editing ? 'Finish editing path' : 'Edit path in scene'}
       </Button>
+      {(supported || animated) && (
+        <div className="flex gap-1">
+          <Button size="xs" variant="outline" className="flex-1" onClick={timeline}>
+            {animated ? 'Edit path animation' : 'Animate path'}
+          </Button>
+          {animated && (
+            <Button size="xs" variant="ghost" onClick={() => update(stillPath)}>
+              Remove animation
+            </Button>
+          )}
+        </div>
+      )}
       {editing && (
         <p className="text-muted-foreground px-1 text-xs">
           Click to add a point. Drag a point or its handles to shape the curve.
@@ -58,7 +67,7 @@ export function PathSettings({ path, change }: { path: MakerPath; change: MakerC
         <SelectControl
           labelledBy={pointLabel}
           size="sm"
-          triggerClassName={FIELD}
+          triggerClassName={PATH_FIELD}
           value={String(index)}
           options={path.points.map((_, i) => ({ label: 'Point ' + (i + 1), value: String(i) }))}
           onChange={(value) => pick(Number(value))}
@@ -85,7 +94,7 @@ export function PathSettings({ path, change }: { path: MakerPath; change: MakerC
           }}
         />
       </div>
-      <Coords
+      <PathCoords
         label="Point position"
         value={point.position}
         set={(position) => patch({ position })}
@@ -105,7 +114,7 @@ export function PathSettings({ path, change }: { path: MakerPath; change: MakerC
         {(id) => (
           <SelectControl
             labelledBy={id}
-            triggerClassName={FIELD}
+            triggerClassName={PATH_FIELD}
             value={point.mode}
             options={MAKER_HANDLE_MODES.map((value) => ({ label: value, value }))}
             onChange={(mode) => {
@@ -126,7 +135,7 @@ export function PathSettings({ path, change }: { path: MakerPath; change: MakerC
       </InspectorRow>
       {(point.mode === 'Mirror' || point.mode === 'Independent') &&
         (['incoming', 'outgoing'] as const).map((side) => (
-          <Coords
+          <PathCoords
             key={side}
             label={side === 'incoming' ? 'Incoming' : 'Outgoing'}
             value={handles[side]}
@@ -163,7 +172,7 @@ export function PathSettings({ path, change }: { path: MakerPath; change: MakerC
         {(id) => (
           <SelectControl
             labelledBy={id}
-            triggerClassName={FIELD}
+            triggerClassName={PATH_FIELD}
             value={String(path.quality)}
             options={['Low', 'Normal', 'High'].map((label, i) => ({ label, value: String(i) }))}
             onChange={(value) =>

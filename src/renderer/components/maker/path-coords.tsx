@@ -1,11 +1,10 @@
-import { type MakerPathPoint } from '@wallpaperx/contracts/maker'
+import type { MakerPathPoint } from '@wallpaperx/contracts/maker'
 import { InspectorRow } from './inspector-row'
 import { NumberField } from './number-field'
 
 type Pair = MakerPathPoint['position']
 
-/** The two numbers of a point or a handle on a path. */
-export function Coords({
+export function PathCoords({
   label,
   value,
   set,

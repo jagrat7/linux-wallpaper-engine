@@ -41,6 +41,9 @@ export async function openPackage(file: string): Promise<Package> {
       async read(name) {
         const entry = entries.get(name.toLowerCase())
         if (!entry) return null
+        if (body + entry.start + entry.bytes > size) {
+          throw new Error('That scene package is cut short')
+        }
         const data = Buffer.alloc(entry.bytes)
         const packed = await fs.open(file)
         try {

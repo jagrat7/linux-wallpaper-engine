@@ -5,6 +5,7 @@ import {
   AlertCircle,
   BookOpen,
   ExternalLink,
+  FolderOpen,
   ImagePlus,
   Loader2,
   Package,
@@ -12,11 +13,17 @@ import {
   RotateCcw,
 } from 'lucide-react'
 import { WALLPAPER_ENGINE_APP_ID } from '@wallpaperx/contracts/app'
-import { MAKER_LAYER_IMAGES, type MakerProject } from '@wallpaperx/contracts/maker'
+import {
+  MAKER_LAYER_IMAGES,
+  MAKER_PHOTOSHOP_EXTENSIONS,
+  type MakerProject,
+} from '@wallpaperx/contracts/maker'
 import { EmptyState } from '@/components/empty-state'
 import { ErrorMessage } from '@/components/error-message'
 import { DeleteProjectDialog } from '@/components/maker/delete-project-dialog'
 import { NewProjectTile } from '@/components/maker/new-project-tile'
+import { OpenWallpaperDialog } from '@/components/maker/open-wallpaper-dialog'
+import { PhotoshopDialog } from '@/components/maker/photoshop-dialog'
 import { ProjectCard } from '@/components/maker/project-card'
 import { ProjectDialog } from '@/components/maker/project-dialog'
 import { PageHeader } from '@/components/page-header'
@@ -25,6 +32,7 @@ import { Input } from '@/components/ui/input'
 import { useCreateProject } from '@/hooks/use-create-project'
 import { useGlass } from '@/hooks/use-glass'
 import { useImageDrop } from '@/hooks/use-image-drop'
+import { isPhotoshop, usePhotoshop } from '@/hooks/use-photoshop'
 import { pickImage } from '@/lib/maker'
 import { dataOf, errorOf, isLoading, rpcMutation, rpcQuery } from '@/lib/rpc'
 import { cn } from '@/lib/utils'
@@ -47,14 +55,17 @@ function CreatePage() {
   const snapshot = dataOf(result)
   const active = useAtomValue(rpcQuery('wallpaper.getActiveWallpaper'), dataOf) ?? []
   const [dialog, setDialog] = useState<'new' | MakerProject | null>(null)
+  const [opening, setOpening] = useState(false)
   const [query, setQuery] = useState('')
   const [deleting, setDeleting] = useState<MakerProject | null>(null)
   const [error, setError] = useState<string | null>(null)
   const input = useRef<HTMLInputElement>(null)
+  const photoshop = usePhotoshop(setError)
 
   // A picture becomes a project named after its file, opened straight in the editor
   const start = async (file: File) => {
     setError(null)
+    if (isPhotoshop(file)) return photoshop.open(file)
     try {
       const picked = await pickImage(file)
       await createProject({
@@ -126,10 +137,16 @@ function CreatePage() {
     document.title.toLowerCase().includes(query.trim().toLowerCase()),
   )
   const onDesktop = new Set(active.map((entry) => entry.wallpaper.backgroundId))
+  const existing = (
+    <Button size="sm" variant="outline" onClick={() => setOpening(true)}>
+      <FolderOpen />
+      Open a wallpaper
+    </Button>
+  )
   const template = (
     <Button size="sm" variant="outline" onClick={() => setDialog('new')}>
       <PanelsTopLeft />
-      New 2D scene
+      New from template
     </Button>
   )
 
@@ -157,6 +174,7 @@ function CreatePage() {
               <BookOpen />
               Designer documentation
             </Button>
+            {projects.length > 0 && existing}
             {projects.length > 0 && template}
           </div>
         }
@@ -190,6 +208,7 @@ function CreatePage() {
                 Choose a picture
               </Button>
               {template}
+              {existing}
             </div>
           }
         />
@@ -218,7 +237,7 @@ function CreatePage() {
       <input
         ref={input}
         type="file"
-        accept={MAKER_LAYER_IMAGES.join(',')}
+        accept={[...MAKER_LAYER_IMAGES, ...MAKER_PHOTOSHOP_EXTENSIONS].join(',')}
         className="hidden"
         onChange={(event) => {
           const file = event.target.files?.[0]
@@ -226,12 +245,28 @@ function CreatePage() {
           event.target.value = ''
         }}
       />
+      <PhotoshopDialog
+        photoshop={photoshop}
+        onPick={(path, as, title) =>
+          void createProject({
+            kind: 'create',
+            title: title || 'Untitled',
+            photoshop: path,
+            as,
+          }).catch((reason: unknown) =>
+            setError(
+              reason instanceof Error ? reason.message : 'The wallpaper could not be created',
+            ),
+          )
+        }
+      />
       {dialog && (
         <ProjectDialog
           operation={dialog === 'new' ? { kind: 'new' } : { kind: 'copy', project: dialog }}
           onClose={() => setDialog(null)}
         />
       )}
+      {opening && <OpenWallpaperDialog onClose={() => setOpening(false)} />}
       <DeleteProjectDialog project={deleting} onClose={() => setDeleting(null)} />
     </div>
   )
