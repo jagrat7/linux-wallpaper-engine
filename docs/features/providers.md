@@ -56,12 +56,12 @@ Each needs a `project.json` with a `title`, and a `preview.jpg`. Launch with `HO
 
 Scope every click with `--within "#providers"`, because the bottom bar has an `Installed` button.
 
-- **Missing.** `$LWE drive snapshot --css "#providers"` shows `Steam Wallpaper Engine lovely is not installed` and `button "Install"`. Hovering it shows the tooltip `You'll be asked for your password`.
+- **Missing.** `$LWE drive snapshot --css "#providers"` shows `Steam Wallpaper Engine Lovely is not installed` and `button "Install"`. Hovering it shows the tooltip `You'll be asked for your password`.
 - **Install.** Click `Install`. The snapshot shows `status "Downloading"`, then `status "Building 20%"` and onward, with `button "Cancel"`. `$LWE drive wait --role button --name "Configure Steam Wallpaper Engine" --within "#providers"` waits for the end. The helper's argv is `-S --noconfirm --sudo pkexec --skipreview --removemake lovely-git`.
-- **Configure.** Click `Configure Steam Wallpaper Engine`. `$LWE drive snapshot --css "[role=dialog]"` shows `dialog "Steam Wallpaper Engine"` with `code: lovely`, `img "Installed"` and `Wallpapers N`.
+- **Configure.** Click `Configure Steam Wallpaper Engine`. `$LWE drive snapshot --css "[role=dialog]"` shows `dialog "Steam Wallpaper Engine"` with `code: Lovely`, `img "Installed"` and `Wallpapers N`.
 - **Cancel.** Delete the fake backend, wait 5 s, then `reload`. Click `Install`, then `Cancel` while building: the row is back to `Install`, and `pgrep -af <fake bin>/paru` finds nothing.
 - **Failed.** Create the failure marker, then click `Install`. The row shows `paru exited with code 1: ==> ERROR: ...` under the name.
-- **Broken.** Write a fake backend that prints `error while loading shared libraries: ...` to stderr and exits 127. Wait 5 s, then `reload`. The row says `lovely does not start: ...` and has `button "Reinstall"`, whose argv adds `--rebuild`.
+- **Broken.** Write a fake backend that prints `error while loading shared libraries: ...` to stderr and exits 127. Wait 5 s, then `reload`. The row says `Lovely does not start: ...` and has `button "Reinstall"`, whose argv adds `--rebuild`.
 - **swaybg.** With no `swaybg` on `PATH`, Wallhaven, dharmx, bjarneo and Local folders each say `swaybg is not installed` with `Install`. On Arch the route is `pkexec pacman -S`; fake `pacman` to answer `-Si swaybg` with exit 0, print pacman's `resolving dependencies...`, `:: Retrieving packages...` and `(1/1) installing swaybg` lines, and write a working fake `swaybg`. Fake `pkexec` to run only programs from the fake bin. Install from one row: all four show the phase, then `Configure`. The fake `pkexec` gets `pacman -S --noconfirm --color never swaybg`.
 - **Local folders.** Open `#/settings?configure=local` and add folders as in `local-folders.md`. The dialog lists each folder, truncated from the left, with `Remove <path>`. Removing one drops the wallpaper count and leaves the files.
 - **Unavailable.** With an empty `HOME`, Steam's row and Configure's alert say `No Steam library with Wallpaper Engine wallpapers was found`. The library's empty state has a `Providers` button that opens `#/settings`.
