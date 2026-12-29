@@ -385,6 +385,16 @@ interface PresetVariant {
   dependencies?: string[]
 }
 
+/**
+ * Saved projects name a preset by its id, which came from its place in the list. Wallpaper Engine
+ * 2.9 moved these, so they keep the id they had.
+ */
+const KEPT_IDS: Record<string, string> = {
+  'particles/presets/lightning1.json': 'lightning-0',
+  'particles/presets/lightning2.json': 'lightning-1',
+  'particles/presets/thunderbolt.json': 'lightning-4',
+}
+
 /** Particle presets whose variant is a single particle system and nothing else. */
 function particlePresets(): Array<Omit<MakerParticlePreset, 'support'>> {
   const presets: Array<Omit<MakerParticlePreset, 'support'>> = []
@@ -394,7 +404,7 @@ function particlePresets(): Array<Omit<MakerParticlePreset, 'support'>> {
     const preset = parseLoose(readFileSync(file, 'utf8'))
     if (typeof preset.name !== 'string') continue
     const title = locale[preset.name] ?? prettify(directory)
-    const labels: Array<{ label: string }> = preset.options?.droplistOptions ?? []
+    const labels: Array<{ label: string; value: number }> = preset.options?.droplistOptions ?? []
     const variants: PresetVariant[] = preset.variants ?? []
     variants.forEach((variant, index) => {
       const [object, ...rest] = variant.objects ?? []
@@ -415,10 +425,11 @@ function particlePresets(): Array<Omit<MakerParticlePreset, 'support'>> {
       const definition = parseLoose(
         readFileSync(join(assets, 'presets', directory, object.particle), 'utf8'),
       )
-      const variantLabel = labels[index]?.label
+      // The list is in the order the editor shows, and each entry names its variant
+      const variantLabel = labels.find(({ value }) => value === index)?.label
       const suffix = variantLabel ? (locale[variantLabel] ?? variantLabel) : ''
       presets.push({
-        id: `${directory}-${index}`,
+        id: KEPT_IDS[object.particle] ?? `${directory}-${index}`,
         label: suffix && suffix !== title ? `${title}: ${suffix}` : title,
         name: typeof object.name === 'string' ? object.name : title,
         particle: object.particle,
