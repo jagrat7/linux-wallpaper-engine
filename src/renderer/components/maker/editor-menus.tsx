@@ -2,6 +2,7 @@ import { useAtomSet } from '@effect/atom-react'
 import { useNavigate } from '@tanstack/react-router'
 import {
   BookOpen,
+  Clapperboard,
   CopyPlus,
   FileOutput,
   Files,
@@ -41,6 +42,7 @@ const openExternalAtom = rpcMutation('window.openExternal')
 
 /** The editor menus share commands with the toolbar and layer list. */
 export function EditorMenus({
+  cameras,
   project,
   projects,
   editor,
@@ -48,6 +50,8 @@ export function EditorMenus({
   actions,
   selected,
   open,
+  renderVideo,
+  openWallpaper,
   remove,
   save,
   browse,
@@ -58,6 +62,8 @@ export function EditorMenus({
   onStacked,
   canSplit,
 }: {
+  /** The renderer sees a scene through camera layers. */
+  cameras: boolean
   project: MakerProject
   projects: MakerProject[]
   editor: ReturnType<typeof useMakerEditor>
@@ -65,6 +71,9 @@ export function EditorMenus({
   actions: LayerActions
   selected: MakerLayer | null
   open: (kind: ProjectOperation['kind']) => void
+  renderVideo: () => void
+  /** Copies a wallpaper made elsewhere into a project. */
+  openWallpaper: () => void
   remove: () => void
   save: () => void
   browse: () => void
@@ -99,6 +108,9 @@ export function EditorMenus({
             <FolderOpen />
             Open project<DropdownMenuShortcut>Ctrl+O</DropdownMenuShortcut>
           </DropdownMenuItem>
+          <DropdownMenuItem inset onSelect={openWallpaper}>
+            Open an installed wallpaper…
+          </DropdownMenuItem>
           {recent.length > 0 && (
             <DropdownMenuSub>
               <DropdownMenuSubTrigger inset>Open recent</DropdownMenuSubTrigger>
@@ -126,6 +138,10 @@ export function EditorMenus({
           <DropdownMenuItem onSelect={() => open('export')}>
             <FileOutput />
             Export for Wallpaper Engine…
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={renderVideo}>
+            <Clapperboard />
+            Render video…
           </DropdownMenuItem>
           <DropdownMenuItem onSelect={() => open('settings')}>
             <Settings2 />
@@ -179,12 +195,20 @@ export function EditorMenus({
           <DropdownMenuItem inset onSelect={() => add('model')}>
             Import model…
           </DropdownMenuItem>
+          <DropdownMenuItem inset onSelect={() => add('video')}>
+            Import video…
+          </DropdownMenuItem>
           <DropdownMenuItem inset onSelect={() => add('sound')}>
             Import sound…
           </DropdownMenuItem>
           <DropdownMenuItem inset onSelect={() => add('light')}>
             Add light
           </DropdownMenuItem>
+          {cameras && (
+            <DropdownMenuItem inset onSelect={() => add('camera')}>
+              Add camera
+            </DropdownMenuItem>
+          )}
           <DropdownMenuSeparator />
           <DropdownMenuItem
             disabled={!selected}

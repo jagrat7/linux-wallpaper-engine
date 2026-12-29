@@ -1,0 +1,13 @@
+{
+  "name": "@wallpaperx/maker-particles",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Particle systems of a maker project, as the app and its main process both read them.",
+  "type": "module",
+  "exports": {
+    ".": "./src/maker-particles.ts"
+  },
+  "dependencies": {
+    "@wallpaperx/contracts": "workspace:*"
+  }
+}

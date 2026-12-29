@@ -3,6 +3,7 @@ import { CodeXml, Play, Square, Trash2 } from 'lucide-react'
 import {
   makerPreviewUrl,
   type MakerDocument,
+  type MakerDraft,
   type ScriptConsole,
   type ScriptControl,
 } from '@wallpaperx/contracts/maker'
@@ -11,7 +12,7 @@ import { DialogContent, DialogDescription, DialogTitle } from '@/components/ui/d
 import type { MakerChange } from '@/hooks/use-maker-editor'
 import { usePreviewStream } from '@/hooks/use-preview-stream'
 import { cn } from '@/lib/utils'
-import { withScripts, type ScriptTarget, type ScriptValues } from './scene-scripts'
+import { withScripts, type ScriptDrafts, type ScriptTarget } from './scene-scripts'
 import { ScriptControls } from './script-controls'
 
 // The code editor is large, and only this dialog needs it
@@ -22,6 +23,8 @@ export interface ScriptEditorProps {
   document: MakerDocument
   selected?: number
   canTest: boolean
+  /** Whether the renderer runs scripts on HDR and its bloom. */
+  followsHdr: boolean
   change: MakerChange
 }
 
@@ -38,18 +41,14 @@ export function ScriptPanel({
   targets,
   drafts,
   setDrafts,
-  picks,
-  setPicks,
   dirty,
   change,
   cancel,
   saved,
 }: ScriptEditorProps & {
   targets: ScriptTarget[]
-  drafts: Record<string, string>
-  setDrafts: (drafts: Record<string, string>) => void
-  picks: Record<string, ScriptValues>
-  setPicks: (picks: Record<string, ScriptValues>) => void
+  drafts: ScriptDrafts
+  setDrafts: (drafts: ScriptDrafts) => void
   dirty: boolean
   cancel: () => void
   saved: () => void
@@ -63,12 +62,12 @@ export function ScriptPanel({
   const [errors, report] = useState<Record<string, string>>({})
   const [logs, setLogs] = useState<ScriptConsole['logs']>([])
   const [controls, setControls] = useState<Record<string, ScriptControl[]>>({})
-  const [test, setTest] = useState<{ document: MakerDocument; url: string } | null>(null)
+  const [test, setTest] = useState<{ draft: MakerDraft; url: string } | null>(null)
   const [stuck, setStuck] = useState<string | null>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
   const code = useRef<HTMLElement>(null)
   const rerun = useRef<ReturnType<typeof setTimeout>>(undefined)
-  const live = usePreviewStream(canvas, test?.url ?? null, test?.document)
+  const live = usePreviewStream(canvas, test?.url ?? null, test?.draft)
 
   const { starting } = live
   useEffect(() => {
@@ -97,7 +96,7 @@ export function ScriptPanel({
     return () => clearTimeout(timer)
   }, [waitingFor])
 
-  const source = (target: ScriptTarget) => drafts[target.id] ?? target.source
+  const source = (target: ScriptTarget) => drafts.sources[target.id] ?? target.source
   const stop = () => {
     clearTimeout(rerun.current)
     setTest(null)
@@ -109,8 +108,11 @@ export function ScriptPanel({
         Object.entries(errors).filter(([module]) => !current.modules.includes(module)),
       ),
     )
-    setDrafts({ ...drafts, [current.id]: value })
-    if (!value.trim()) setPicks({ ...picks, [current.id]: {} })
+    setDrafts({
+      ...drafts,
+      sources: { ...drafts.sources, [current.id]: value },
+      ...(!value.trim() && { picks: { ...drafts.picks, [current.id]: {} } }),
+    })
   }
   const pointer = (event: React.PointerEvent<HTMLCanvasElement>) => {
     const rect = event.currentTarget.getBoundingClientRect()
@@ -120,17 +122,16 @@ export function ScriptPanel({
       (event.buttons & 3) | 4,
     )
   }
-  const run = (values = picks) => {
+  const run = (from = drafts) => {
     report({})
     setLogs([])
     setTest({
-      document: withScripts(document, targets, drafts, values),
+      draft: { document: withScripts(document, targets, from) },
       url: `${makerPreviewUrl(id, Date.now())}&test=${crypto.randomUUID()}`,
     })
   }
-  const pick = (values: ScriptValues) => {
-    const next = { ...picks, [current.id]: values }
-    setPicks(next)
+  const set = (next: ScriptDrafts) => {
+    setDrafts(next)
     if (!test) return
     // A running test shows the new value once the control settles
     clearTimeout(rerun.current)
@@ -252,8 +253,21 @@ export function ScriptPanel({
           {source(current) && declared.length > 0 && (
             <ScriptControls
               controls={declared}
-              values={picks[current.id] ?? current.values}
-              change={pick}
+              values={drafts.picks[current.id] ?? current.values}
+              change={(values) =>
+                set({ ...drafts, picks: { ...drafts.picks, [current.id]: values } })
+              }
+              exposed={(name) => {
+                const draft = drafts.exposed[current.id]?.[name]
+                return draft === undefined ? name in current.bindings : draft !== null
+              }}
+              expose={(control, on) => {
+                const { [control.name]: _draft, ...own } = drafts.exposed[current.id] ?? {}
+                // Back to how it was saved, so there is nothing to change
+                const same = on === control.name in current.bindings
+                const next = same ? own : { ...own, [control.name]: on ? control : null }
+                setDrafts({ ...drafts, exposed: { ...drafts.exposed, [current.id]: next } })
+              }}
             />
           )}
           {undeclared && (
@@ -319,7 +333,7 @@ export function ScriptPanel({
           size="sm"
           disabled={!dirty}
           onClick={() => {
-            change((value) => withScripts(value, targets, drafts, picks))
+            change((value) => withScripts(value, targets, drafts))
             saved()
           }}
         >

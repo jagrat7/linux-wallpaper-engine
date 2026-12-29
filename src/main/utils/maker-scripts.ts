@@ -25,14 +25,19 @@ export const LIVE_LAYER = {
 /** A scene value with its script, keeping the value's user binding. */
 export function scripted(
   value: unknown,
-  owner: Pick<MakerSceneSettings, 'scripts' | 'scriptProperties'>,
+  owner: Pick<MakerSceneSettings, 'scripts' | 'scriptProperties' | 'scriptBindings'>,
   key: string,
 ) {
   const script = owner.scripts?.[key]
   if (!script?.trim()) return value
   const base = typeof value === 'object' && value !== null ? value : { value }
-  const scriptproperties = owner.scriptProperties?.[key]
-  return { ...base, script, ...(scriptproperties && { scriptproperties }) }
+  const picked = owner.scriptProperties?.[key]
+  const bound = Object.entries(owner.scriptBindings?.[key] ?? {}).flatMap(([name, user]) => {
+    const value = picked?.[name]
+    return value === undefined ? [] : [[name, { user, value }]]
+  })
+  if (!picked && !bound.length) return { ...base, script }
+  return { ...base, script, scriptproperties: { ...picked, ...Object.fromEntries(bound) } }
 }
 
 // The editor normally omits defaults. A scripted field always needs its initial value.
@@ -46,7 +51,12 @@ const scriptDefaults: Record<string, MakerValue> = {
 export function attachScripts(object: Record<string, unknown>, layer: MakerLayer) {
   for (const [key, source] of Object.entries(layer.scripts ?? {})) {
     if (!source.trim()) continue
-    if (layer.kind === 'particle' && PARTICLE_SCRIPT_KEYS.includes(key)) continue
+    // These are in the particle layer's `instanceoverride`, which its object is built with
+    if (
+      layer.kind === 'particle' &&
+      (PARTICLE_SCRIPT_KEYS.includes(key) || key.startsWith('controlpoint'))
+    )
+      continue
     const value = object[key] ?? scriptDefaults[key]
     if (value !== undefined) object[key] = scripted(value, layer, key)
   }
@@ -95,6 +105,20 @@ function scriptControl(kind: string, json: string): ScriptControl | undefined {
 
 /** Takes what a line of the renderer's log says about a script: output, a declared value or an error. */
 export function collectScriptOutput(output: ScriptConsole, line: string) {
+  const shader = /ShaderError \[([^\]]+?)(?::(\d+))?\]: (.+)/.exec(line)
+  if (shader) {
+    const [, file, at, text] = shader
+    const message = text.replace(/^'([^']*)' : +/, '$1: ').slice(0, 500)
+    // Each pass of each layer that uses a shader reports it again
+    const known = output.shaders.some((other) => other.file === file && other.message === message)
+    // What the compiler adds as it gives up at the error before
+    const follows =
+      /missing #endif|compilation terminated/.test(message) &&
+      output.shaders.some((other) => other.file === file)
+    if (!known && !follows && output.shaders.length < 50)
+      output.shaders.push({ file, ...(at && { line: Number(at) }), message })
+    return
+  }
   // Output first: its text is the script's own and may look like the other two
   const log = /^Script(Log|Error) \[(\w+_\d+)\]: (.*)/.exec(line)
   if (log) {

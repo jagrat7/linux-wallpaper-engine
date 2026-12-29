@@ -20,6 +20,9 @@ import {
   type MaskArea,
 } from '@/lib/mask-brush'
 import { cn } from '@/lib/utils'
+import type { MakerCameraPose } from '@wallpaperx/contracts/maker-space'
+import { useAltKey } from '@/hooks/use-alt-key'
+import { spacePlane } from '@/lib/maker-space'
 import { asPercent } from './layer-overlay'
 
 interface MaskPainterProps {
@@ -123,7 +126,9 @@ export function MaskPainter({
   onPick,
   readTexture,
   saveStroke,
-}: MaskPainterProps) {
+  view,
+}: MaskPainterProps & { view?: MakerCameraPose }) {
+  const looking = useAltKey(view !== undefined)
   const canvas = useRef<HTMLCanvasElement>(null)
   const ring = useRef<HTMLDivElement>(null)
   const mask = useRef<Mask | null>(null)
@@ -135,7 +140,11 @@ export function MaskPainter({
   const shown = useRef<string | null>(null)
   const load = useRef(0)
   const [loading, setLoading] = useState(true)
-  const box = layerBox(layer, document)
+  // In a 3D scene it lies in depth, and only its own pixels count
+  const plane = view && spacePlane(document, layer, view)
+  const box = plane
+    ? { left: 0, top: 0, width: layer.size[0], height: layer.size[1] }
+    : layerBox(layer, document)
 
   const draw = (area?: MaskArea) => {
     const context = canvas.current?.getContext('2d')
@@ -173,6 +182,11 @@ export function MaskPainter({
   // A pointer position on the picture, in canvas pixels from its middle along its own axes
   const pointOn = (event: { clientX: number; clientY: number }, overlay: Element) => {
     const rect = overlay.getBoundingClientRect()
+    if (plane)
+      return plane.pointAt(
+        (event.clientX - rect.left) / rect.width,
+        (event.clientY - rect.top) / rect.height,
+      )
     const [x, y] = unzoomPoint(
       document,
       ((event.clientX - rect.left) / rect.width) * document.width,
@@ -198,6 +212,8 @@ export function MaskPainter({
     <div
       className={cn(
         '[container-type:size] absolute inset-0 touch-none overflow-hidden select-none',
+        // With Alt held the view behind takes the pointer, to look around
+        looking && 'pointer-events-none',
         loading ? 'cursor-progress' : onPick ? 'cursor-pointer' : 'cursor-crosshair',
       )}
       onPointerDown={(event) => {
@@ -259,7 +275,11 @@ export function MaskPainter({
         ref={canvas}
         aria-label="Painted mask"
         className={cn('pointer-events-none absolute', !showMask && 'invisible')}
-        style={asPercent(box, document)}
+        style={
+          plane
+            ? { left: '50%', top: '50%', width: 1, height: 1, transform: plane.css }
+            : asPercent(box, document)
+        }
       />
       <div
         ref={ring}
@@ -267,7 +287,9 @@ export function MaskPainter({
           'pointer-events-none invisible absolute aspect-square -translate-1/2 rounded-full border border-white shadow-[0_0_0_1px_rgb(0_0_0/0.6)]',
           onPick && 'opacity-0',
         )}
-        style={{ width: `${((brush.size * sceneZoom(document)) / document.width) * 100}%` }}
+        style={{
+          width: `${brush.size * (plane?.scale ?? sceneZoom(document) / document.width) * 100}%`,
+        }}
       />
     </div>
   )

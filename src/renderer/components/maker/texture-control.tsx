@@ -1,5 +1,5 @@
 import { use, useRef, useState } from 'react'
-import { Brush, Image } from 'lucide-react'
+import { Brush, Image, WandSparkles } from 'lucide-react'
 import {
   MAKER_IMAGE_TYPES,
   MAKER_MASK_DIR,
@@ -9,6 +9,7 @@ import {
 import { Button } from '@/components/ui/button'
 import { IconButton } from '@/components/ui/icon-button'
 import { TextureContext } from '@/hooks/use-mask-painting'
+import { isElectronRenderer } from '@/lib/platform'
 import { cn } from '@/lib/utils'
 import { PANEL_FIELD } from './number-field'
 
@@ -28,22 +29,30 @@ export function TextureControl({
   onChange,
   labelledBy,
   paint,
+  normal,
 }: {
   value: string
   onChange: (value: MakerValue) => void
   labelledBy: string
   /** The slot's key and what the brush paints in it, when it can be painted. */
   paint?: { key: string; kind: MakerPaint }
+  /** The slot takes a normal map. */
+  normal?: boolean
 }) {
-  const { importTexture, painting, toggle } = use(TextureContext)
+  const { importTexture, makeDepthMap, painting, toggle } = use(TextureContext)
   const input = useRef<HTMLInputElement>(null)
   const [importing, setImporting] = useState(false)
 
-  const choose = async (file: File) => {
+  const [failure, setFailure] = useState<string | null>(null)
+
+  const take = async (texture: Promise<string | null>) => {
     setImporting(true)
+    setFailure(null)
     try {
-      const texture = await importTexture(file)
-      if (texture) onChange(texture)
+      const imported = await texture
+      if (imported) onChange(imported)
+    } catch (error) {
+      setFailure(error instanceof Error ? error.message : 'The depth map could not be made')
     } finally {
       setImporting(false)
     }
@@ -60,14 +69,26 @@ export function TextureControl({
         disabled={importing}
         aria-labelledby={labelledBy}
         onClick={() => input.current?.click()}
-        title={name || 'Choose a picture'}
+        title={failure ?? (name || (normal ? 'Choose a normal map' : 'Choose a picture'))}
         className={cn(PANEL_FIELD, 'h-7 min-w-0 flex-1 justify-start gap-1.5 px-2 font-normal')}
       >
         <Image className="text-muted-foreground size-3.5 shrink-0" aria-hidden />
         <span className={cn('min-w-0 truncate', !value && 'text-muted-foreground')}>
-          {importing ? 'Adding…' : name || 'Choose picture'}
+          {importing
+            ? 'Working…'
+            : (failure ?? name) || (normal ? 'Choose normal map' : 'Choose picture')}
         </span>
       </Button>
+      {paint?.kind === 'depth' && isElectronRenderer() && (
+        <IconButton
+          icon={WandSparkles}
+          size="sm"
+          disabled={importing}
+          aria-label="Make a depth map from the picture"
+          title="Make from the picture"
+          onClick={() => void take(makeDepthMap())}
+        />
+      )}
       {paint && (
         <IconButton
           icon={Brush}
@@ -85,7 +106,7 @@ export function TextureControl({
         className="hidden"
         onChange={(event) => {
           const file = event.target.files?.[0]
-          if (file) void choose(file)
+          if (file) void take(importTexture(file, normal ? 'normal' : undefined))
           event.target.value = ''
         }}
       />

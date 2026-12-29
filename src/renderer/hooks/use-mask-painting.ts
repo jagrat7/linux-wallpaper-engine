@@ -1,13 +1,16 @@
 import { createContext, useRef, useState } from 'react'
 import {
+  MAKER_PICTURE_MATERIAL,
   findMakerEffect,
   isMakerPropertyActive,
   type MakerDocument,
+  type MakerEffectInstance,
+  type MakerEffectProperty,
   type MakerLayer,
   type MakerPaint,
 } from '@wallpaperx/contracts/maker'
 import type { MakerChange } from '@/hooks/use-maker-editor'
-import { setEffectValue, type LayerPart } from '@/lib/maker'
+import { setEffectValue, setMaterialValue, type LayerPart } from '@/lib/maker'
 import { BRUSH_MODES, type Brush } from '@/lib/mask-brush'
 import { call, rpcCalls, useAtomCall } from '@/lib/rpc'
 
@@ -24,7 +27,9 @@ export interface BrushSettings extends Brush {
 /** What the controls of an effect's texture slots do beyond setting a value. */
 interface TextureTools {
   /** Imports a picture into the project as a texture, returning its stem, or null when it fails. */
-  importTexture: (file: File) => Promise<string | null>
+  importTexture: (file: File, target?: 'normal') => Promise<string | null>
+  /** Works a depth map out from the picked picture and imports it, returning its stem. */
+  makeDepthMap: () => Promise<string | null>
   /** The picked effect's texture slot being painted, and what is painted in it. */
   painting: { key: string; paint: MakerPaint } | null
   /** Starts painting a slot of the picked effect, or stops when it is being painted. */
@@ -40,6 +45,7 @@ interface TextureTools {
 
 export const TextureContext = createContext<TextureTools>({
   importTexture: async () => null,
+  makeDepthMap: async () => null,
   painting: null,
   toggle: () => undefined,
   brush: {
@@ -57,6 +63,38 @@ export const TextureContext = createContext<TextureTools>({
   picking: false,
   togglePicking: () => undefined,
 })
+
+/** What has a texture to paint: one of a picture's effects, or its own material. */
+interface Painted {
+  /** What its masks are named after. */
+  name: string
+  settings: Pick<MakerEffectInstance, 'values'>
+  properties: readonly MakerEffectProperty[]
+  set: (document: MakerDocument, property: MakerEffectProperty, value: string) => MakerDocument
+}
+
+function paintedOf(document: MakerDocument, layerId: number, part: LayerPart): Painted | undefined {
+  const layer = document.layers.find(({ id }) => id === layerId)
+  if (layer?.kind !== 'image') return undefined
+  if (part === 'settings') {
+    return {
+      name: 'picture',
+      settings: layer.material ?? { values: {} },
+      properties: MAKER_PICTURE_MATERIAL,
+      set: (current, property, value) => setMaterialValue(current, layerId, property, value),
+    }
+  }
+  const effect = layer.effects.find(({ id }) => id === part)
+  const definition = effect && findMakerEffect(effect.effect, document.effects)
+  return (
+    definition && {
+      name: effect.effect,
+      settings: effect,
+      properties: definition.properties,
+      set: (current, property, value) => setEffectValue(current, layerId, effect, property, value),
+    }
+  )
+}
 
 /**
  * Painting a texture of the effect whose settings show: which of its slots is being painted, the
@@ -76,9 +114,9 @@ export function useMaskPainting({
   /** The row picked under the layer: an effect's id. */
   part: LayerPart | null
   change: MakerChange
-  importTexture: (file: File, target?: MakerPaint) => Promise<string | null>
+  importTexture: (file: File, target?: MakerPaint | 'normal') => Promise<string | null>
 }) {
-  const [slot, setSlot] = useState<{ effect: number; key: string } | null>(null)
+  const [slot, setSlot] = useState<{ part: LayerPart; key: string } | null>(null)
   const maxSize = Math.round(Math.max(document.width, document.height) / 2)
   const [settings, setBrush] = useState<BrushSettings>(() => ({
     mode: 'paint',
@@ -96,15 +134,12 @@ export function useMaskPainting({
   const strokes = useRef(Promise.resolve())
 
   const picture = layer?.kind === 'image' ? layer : null
-  const effect =
-    slot?.effect === part ? picture?.effects.find(({ id }) => id === slot?.effect) : undefined
-  const definition = effect && findMakerEffect(effect.effect)
-  const property =
-    effect &&
-    definition?.properties.find(
-      (candidate) =>
-        candidate.key === slot?.key && isMakerPropertyActive(effect, definition, candidate),
-    )
+  const target =
+    picture && slot && slot.part === part ? paintedOf(document, picture.id, part) : undefined
+  const property = target?.properties.find(
+    (candidate) =>
+      candidate.key === slot?.key && isMakerPropertyActive(target.settings, target, candidate),
+  )
   const paint = property?.control === 'texture' ? property.paint : undefined
   // A slot of another kind may not take the mode picked for the last one
   const brush =
@@ -119,20 +154,18 @@ export function useMaskPainting({
   }
 
   const saveStroke = (png: Promise<Blob | null>, accept: (texture: string | null) => boolean) => {
-    if (!picture || !effect || !property || !paint) return
+    if (!picture || !target || !property || !paint || !slot) return
     strokes.current = strokes.current.then(async () => {
       const blob = await png
-      const file = blob && new File([blob], `${effect.effect}_mask.png`, { type: blob.type })
+      const file = blob && new File([blob], `${target.name}_mask.png`, { type: blob.type })
       const texture = file && (await importTexture(file, paint))
       if (!accept(texture) || !texture) return
       change((current) => {
-        // The effect as it is by now, or not at all once it is removed
-        const now = current.layers
-          .flatMap((candidate) => (candidate.kind === 'image' ? candidate.effects : []))
-          .find(({ id }) => id === effect.id)
+        // As it is by now, or not at all once it is removed
+        const now = paintedOf(current, picture.id, slot.part)
         // A stroke that changed nothing is the same mask, and no edit
-        if (!now || now.values[property.key] === texture) return current
-        return setEffectValue(current, picture.id, now, property, texture)
+        if (!now || now.settings.values[property.key] === texture) return current
+        return now.set(current, property, texture)
       })
     })
   }
@@ -142,15 +175,27 @@ export function useMaskPainting({
     setPicking(false)
   }
 
+  const makeDepthMap = async () => {
+    const source = picture?.texture && (await readTexture(picture.texture))
+    if (!source) throw new Error('Only a picture from a file can have a depth map worked out')
+    const { pictureMap } = await import('@/lib/picture-maps/picture-maps')
+    const map = await pictureMap(await (await fetch(source)).blob(), 'depth')
+    return importTexture(
+      new File([map], `${picture.texture}_depth.png`, { type: map.type }),
+      'depth',
+    )
+  }
+
   const context: TextureTools = {
     importTexture,
+    makeDepthMap,
     painting: property && paint ? { key: property.key, paint } : null,
     toggle: (key, kind) => {
       setPicking(false)
       // A dark grey picked for a mask would make a flow stand still, so each kind starts at full
       if (kind !== painted.current) setBrush((current) => ({ ...current, amount: 255 }))
       painted.current = kind
-      setSlot(typeof part === 'number' && property?.key !== key ? { effect: part, key } : null)
+      setSlot(part !== null && property?.key !== key ? { part, key } : null)
     },
     brush,
     maxSize,
@@ -168,14 +213,14 @@ export function useMaskPainting({
   return {
     context,
     /** Names the slot being painted: a new one gets a painter of its own. */
-    slot: effect && property ? `${effect.id}:${property.key}` : undefined,
+    slot: target && property ? `${slot?.part}:${property.key}` : undefined,
     /** What the painter over the preview needs, while a mask is being painted. */
     painter:
-      picture && effect && property && paint
+      picture && target && property && paint
         ? {
             paint,
             layer: picture,
-            texture: String(effect.values[property.key] ?? ''),
+            texture: String(target.settings.values[property.key] ?? ''),
             brush,
             showMask: brush.showMask,
             onPick: picking ? pick : undefined,

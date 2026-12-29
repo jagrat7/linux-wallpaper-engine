@@ -1,4 +1,5 @@
-import { Eye, EyeOff, Trash2 } from 'lucide-react'
+import { use } from 'react'
+import { CodeXml, Eye, EyeOff, Trash2 } from 'lucide-react'
 import { makerLayerEffects, type MakerDocument, type MakerLayer } from '@wallpaperx/contracts/maker'
 import { IconButton } from '@/components/ui/icon-button'
 import type { MakerChange } from '@/hooks/use-maker-editor'
@@ -6,6 +7,7 @@ import { layerLabel, partTitle, toggleEffect, type LayerPart } from '@/lib/maker
 import { EffectIcon } from './effect-icons'
 import { EffectPalette } from './effect-palette'
 import { LayerInspector } from './layer-inspector'
+import { OwnEffectsContext } from './own-effects'
 
 interface EffectsPaneProps {
   document: MakerDocument
@@ -39,6 +41,7 @@ export function EffectsPane({
   onRemoveEffect,
   focusText,
 }: EffectsPaneProps) {
+  const { effects, edit } = use(OwnEffectsContext)
   if (browsing) return <EffectPalette onAdd={onAddEffect} onClose={onClosePalette} />
   if (!layer || part === null) {
     return (
@@ -52,6 +55,7 @@ export function EffectsPane({
 
   const effect =
     typeof part === 'number' ? makerLayerEffects(layer).find(({ id }) => id === part) : undefined
+  const own = effects.some(({ id }) => id === effect?.effect)
   return (
     <div className="scrollbar-styled min-h-0 flex-1 overflow-y-auto px-3 pb-3">
       {/* The layer is the one picked in the list, so its name is only in the tooltip */}
@@ -62,10 +66,17 @@ export function EffectsPane({
           </span>
         )}
         <span className="text-muted-foreground min-w-0 flex-1 truncate text-xs font-medium">
-          {partTitle(layer, part)}
+          {partTitle(layer, part, document.effects)}
         </span>
         {effect && (
           <>
+            <IconButton
+              icon={CodeXml}
+              size="sm"
+              aria-label={own ? 'Edit effect source' : 'Edit a copy of the effect’s source'}
+              title={own ? 'Edit source' : 'Edit a copy'}
+              onClick={() => edit(effect.effect, { layerId: layer.id, id: effect.id })}
+            />
             <IconButton
               icon={effect.visible ? Eye : EyeOff}
               size="sm"

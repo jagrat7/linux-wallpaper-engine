@@ -10,6 +10,10 @@ export const TEX_FLAGS = {
   /** Clamp UVs instead of repeating. */
   clampUvs: 0x02,
   animated: 0x04,
+  /** The one image is an MP4 file. */
+  video: 0x20,
+  /** The first channel of a surface map holds something; the next three bits are the others'. */
+  component: 0x100000,
 } as const
 
 export type TexImage = {
@@ -127,6 +131,23 @@ export function encodeTex(image: TexImage): Buffer {
   ])
 }
 
+/**
+ * What goes before an MP4 of `bytes` to make it a video texture. TEXB0003, as Wallpaper Engine wrote
+ * them up to 2.8: linux-wallpaperengine 1.4.0 and older cannot play the ones in TEXB0004.
+ */
+export function videoTexHeader(width: number, height: number, bytes: number): Buffer {
+  return Buffer.concat([
+    tag('TEXV0005'),
+    tag('TEXI0001'),
+    u32(FORMAT_RGBA8888, TEX_FLAGS.video | TEX_FLAGS.clampUvs, width, height, width, height, 0),
+    tag('TEXB0003'),
+    // image count, no embedded image format, mip count
+    u32(1, RAW_PIXELS, 1),
+    // mip size, not LZ4, no decompressed size, stored size
+    u32(width, height, 0, 0, bytes),
+  ])
+}
+
 /** A texture filled with one colour; components are 0–255. */
 export function solidTex(
   width: number,
@@ -149,4 +170,39 @@ export function readTexSize(tex: Buffer): { width: number; height: number } {
     throw new Error('The picture is not a Wallpaper Engine texture')
   }
   return { width: tex.readUInt32LE(34), height: tex.readUInt32LE(38) }
+}
+
+/** The pixels of a texture `encodeTex` wrote, its first channel only. */
+function firstChannel(tex: Buffer) {
+  const { width, height } = readTexSize(tex)
+  const format = tex.readUInt32LE(18)
+  const size = { [FORMAT_R8]: 1, [FORMAT_RG88]: 2, [FORMAT_RGBA8888]: 4 }[format]
+  // Past the TEXB header, the image's own and its mip's
+  const start = 46 + 9 + 4 * 4 + 5 * 4
+  if (!size || tex.length < start + width * height * size)
+    throw new Error('That picture could not be read as a mask')
+  return { width, height, at: (pixel: number) => tex[start + pixel * size] }
+}
+
+/**
+ * Four masks as the channels of one RGBA8888 texture, as large as the largest of them. A channel
+ * without one is black, and the texture's flags say which have one, as Wallpaper Engine's do.
+ */
+export function joinChannels(channels: ReadonlyArray<Buffer | null>): Buffer {
+  const masks = channels.map((tex) => tex && firstChannel(tex))
+  const width = Math.max(1, ...masks.map((mask) => mask?.width ?? 0))
+  const height = Math.max(1, ...masks.map((mask) => mask?.height ?? 0))
+  const rgba = new Uint8Array(width * height * 4)
+  let flags: number = TEX_FLAGS.clampUvs
+  masks.forEach((mask, channel) => {
+    if (!mask) return
+    flags |= TEX_FLAGS.component << channel
+    for (let y = 0; y < height; y++) {
+      const row = Math.floor((y * mask.height) / height) * mask.width
+      for (let x = 0; x < width; x++) {
+        rgba[(y * width + x) * 4 + channel] = mask.at(row + Math.floor((x * mask.width) / width))
+      }
+    }
+  })
+  return encodeTex({ width, height, rgba, flags })
 }

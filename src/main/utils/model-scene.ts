@@ -19,7 +19,8 @@ import { MTLLoader } from 'three/examples/jsm/loaders/MTLLoader.js'
 import { OBJLoader } from 'three/examples/jsm/loaders/OBJLoader.js'
 import { resolveObjectURL } from 'node:buffer'
 import { alignFbxKeys } from './fbx-keys'
-import { MAX_MESH_VERTICES, type ModelBone, type ModelClip, type ModelData } from './mdl-writer'
+import type { ModelBone, ModelClip, ModelData } from '@wallpaperx/puppet/model'
+import { MAX_MESH_VERTICES } from './mdl-writer'
 
 // Turns an OBJ or FBX file into the parts of a `.mdl`, with three.js reading the file itself.
 
@@ -137,7 +138,12 @@ async function convert(root: Object3D, animated: boolean): Promise<ModelScene> {
   return {
     model: {
       meshes: used.flatMap(([, part], index) =>
-        part.meshes.map((mesh) => ({ ...mesh, material: String(index) })),
+        part.meshes.map(({ colors, ...mesh }) => ({
+          ...mesh,
+          // White all over says nothing
+          ...(colors.some((value) => value < 1) && { colors }),
+          material: String(index),
+        })),
       ),
       bones: nodes.map((node): ModelBone => {
         const above = node.parent && rest.get(node.parent)
@@ -199,6 +205,7 @@ function meshPart() {
     indices: [] as number[],
     joints: [] as number[],
     weights: [] as number[],
+    colors: [] as number[],
   })
   const meshes = [fresh()]
   let seen = new Map<string, number>()
@@ -208,7 +215,7 @@ function meshPart() {
     { start, end, jointOf }: { start: number; end: number; jointOf: (slot: number) => number },
   ) => {
     const { index, attributes } = node.geometry
-    const { position, normal, uv, skinIndex, skinWeight } = attributes
+    const { position, normal, uv, color, skinIndex, skinWeight } = attributes
     const turn = place.clone().invert().transpose()
     const flipped = place.determinant() < 0
     for (let corner = start; corner + 2 < end; corner += 3) {
@@ -232,7 +239,19 @@ function meshPart() {
         const joints = skinIndex
           ? slots.map((slot) => Math.max(0, jointOf(skinIndex.getComponent(vertex, slot))))
           : [jointOf(0), 0, 0, 0]
-        const values = [...point.toArray(), ...facing.toArray(), ...picture, ...joints, ...weights]
+        const painted = color
+          ? [0, 1, 2, 3].map((part) =>
+              part < color.itemSize ? color.getComponent(vertex, part) : 1,
+            )
+          : [1, 1, 1, 1]
+        const values = [
+          ...point.toArray(),
+          ...facing.toArray(),
+          ...picture,
+          ...joints,
+          ...weights,
+          ...painted,
+        ]
         const key = values.join()
         let place_ = seen.get(key)
         if (place_ === undefined) {
@@ -241,6 +260,7 @@ function meshPart() {
           mesh.positions.push(...point.toArray())
           mesh.normals.push(...facing.toArray())
           mesh.uvs.push(...picture)
+          mesh.colors.push(...painted)
           mesh.joints.push(...joints)
           mesh.weights.push(...weights)
         }

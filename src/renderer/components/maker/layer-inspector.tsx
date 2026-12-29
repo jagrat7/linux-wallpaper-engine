@@ -1,10 +1,11 @@
 import { useRef } from 'react'
 import {
   MAKER_BLEND_MODES,
-  MAKER_FONTS,
+  MAKER_FONT_EXTENSIONS,
   MAKER_PARTICLE_VALUES,
   isMakerGroup,
   isMakerLayerTurnable,
+  makerBindingName,
   makerLayerEffects,
   makerRig,
   type MakerDocument,
@@ -14,10 +15,13 @@ import { ColorControl } from '@/components/settings/controls/color-control'
 import { SelectControl } from '@/components/settings/controls/select-control'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
+import { useCanDrawSpace } from '@/hooks/use-can-draw-space'
 import type { MakerChange } from '@/hooks/use-maker-editor'
 import {
   MAKER_PARTICLE_OPTIONS,
+  bindingCondition,
   canHaveBones,
+  hasMaterial,
   changeLayer,
   keyed,
   layerLabel,
@@ -26,24 +30,49 @@ import {
   particleNote,
   presetPerspective,
   setCaption,
+  canGroup,
+  groupsFor,
+  needsSpace,
+  changeModelMaterial,
+  layerGroup,
   setLayerGroup,
   showLayerWhen,
   toggleCaptionInput,
   type LayerPart,
 } from '@/lib/maker'
+import {
+  fontOptions,
+  importFont,
+  setTextureSource,
+  sourceOptions,
+  sourceValue,
+} from '@/lib/maker-media'
 import { cn, hexToPropertyColor, propertyColorToHex } from '@/lib/utils'
+import { AttachSettings } from './attach-settings'
 import { BoneSettings } from './bone-settings'
 import { EffectSettings } from './effect-settings'
+import { BendSettings } from './bend-settings'
 import { FollowSettings } from './follow-settings'
+import { MaterialSettings } from './material-settings'
+import { MotionEditor } from './motion-editor'
 import { PathSettings } from './path-settings'
+import { SpriteSettings } from './sprite-settings'
+import { PictureActions } from './picture-actions'
+import { PuppetButton } from './puppet/puppet-button'
 import { PuppetAnimations } from './puppet-animations'
 import { ExposeToggle } from './expose-toggle'
 import { FontEffectSettings } from './font-effect-settings'
+import { Limits } from './limits'
+import { ImportButton } from './import-button'
+import { CameraSettings } from './camera-settings'
 import { InspectorRow } from './inspector-row'
 import { LightSettings } from './light-settings'
 import { PANEL_FIELD } from './number-field'
 import { TextLayoutSettings, type TextLayer } from './text-layout-settings'
+import { PictureMaterial } from './picture-material'
 import { NameField } from './name-field'
+import { ParticleEditor } from './particle-editor'
+import { SoundSettings } from './sound-settings'
 import { SwitchRow } from './switch-row'
 import { ValueSlider } from './value-slider'
 
@@ -70,16 +99,21 @@ const IMAGE_VALUES = [
 // Wallpaper Engine draws no text bigger than this
 const MAX_POINT_SIZE = 256
 
-// The Shown select's values: always, `<dropdown>=<choice>`, a new choice `<dropdown>=`, or a
-// new dropdown `=`
+// The Shown select's values: always, `<dropdown>=<choice>`, a new choice `<dropdown>=`, a new
+// dropdown `=`, or a checkbox `@<checkbox>`
 const ALWAYS = 'always'
+// The Shows select's value for a layer that shows what it came with
+const OWN = 'own'
 
 const shownValue = (layer: MakerLayer): string => {
   const binding = layer.bindings?.visible
-  return typeof binding === 'object' ? `${binding.name}=${binding.condition}` : ALWAYS
+  if (!binding) return ALWAYS
+  const condition = bindingCondition(binding)
+  const name = makerBindingName(binding)
+  return condition === undefined ? `@${name}` : `${name}=${condition}`
 }
 
-/** Always, or while a choice of one of the wallpaper's dropdowns is picked, or a new one. */
+/** Always, or while a choice of one of the wallpaper's dropdowns, or a new one, is picked, or a checkbox is on. */
 const shownOptions = (document: MakerDocument) => [
   { label: 'Always', value: ALWAYS },
   ...document.properties.flatMap((property) =>
@@ -91,7 +125,9 @@ const shownOptions = (document: MakerDocument) => [
           })),
           { label: `${property.text}: new choice`, value: `${property.name}=` },
         ]
-      : [],
+      : property.type === 'bool'
+        ? [{ label: `${property.text} is on`, value: `@${property.name}` }]
+        : [],
   ),
   { label: 'New dropdown in settings', value: '=' },
 ]
@@ -120,11 +156,12 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
   // A new caption's text is selected the first time it takes focus, so typing replaces it
   const selectText = useRef(focusText)
   const rig = makerRig(layer)
+  const canDrawSpace = useCanDrawSpace()
 
   if (typeof part === 'number') {
     const instance = makerLayerEffects(layer).find(({ id }) => id === part)
     return instance ? (
-      <EffectSettings layerId={layer.id} instance={instance} change={change} />
+      <EffectSettings document={document} layerId={layer.id} instance={instance} change={change} />
     ) : null
   }
 
@@ -134,6 +171,7 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
     isMakerLayerTurnable(layer) ? layer : {}
   return (
     <div>
+      <Limits limits={layer.limits} />
       <InspectorRow label="Name">
         {() => (
           <NameField
@@ -143,19 +181,74 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
           />
         )}
       </InspectorRow>
+      {(layer.kind === 'solid' ||
+        (layer.kind === 'image' && layer.texture !== undefined && !layer.puppet)) && (
+        <InspectorRow label="Shows">
+          {(labelId) => (
+            <SelectControl
+              options={[
+                { label: layer.kind === 'solid' ? 'Its color' : 'Its own picture', value: OWN },
+                ...sourceOptions(document),
+              ]}
+              value={sourceValue(layer.bindings?.texture) ?? OWN}
+              labelledBy={labelId}
+              onChange={(value) =>
+                change((current) =>
+                  setTextureSource(
+                    current,
+                    { layerId: layer.id },
+                    value === OWN ? undefined : value,
+                  ),
+                )
+              }
+              triggerClassName={cn(PANEL_FIELD, 'h-7 w-full max-w-none text-xs')}
+            />
+          )}
+        </InspectorRow>
+      )}
       {layer.kind === 'path' && <PathSettings path={layer} change={change} />}
       {isMakerLayerTurnable(layer) && !locked && (
-        <FollowSettings layer={layer} document={document} change={change} />
+        <>
+          <FollowSettings layer={layer} document={document} change={change} />
+          <BendSettings layer={layer} document={document} change={change} />
+        </>
       )}
+      {!locked && <AttachSettings document={document} layer={layer} change={change} />}
+      {!locked && <PictureActions layer={layer} />}
       {canHaveBones(layer) && <BoneSettings layer={layer} change={change} />}
-      {rig && <PuppetAnimations layerId={layer.id} rig={rig} change={change} />}
+      {layer.kind === 'image' && layer.puppet?.source && (
+        <PuppetButton layerId={layer.id} label="Edit puppet" />
+      )}
+      {rig && (
+        <PuppetAnimations
+          layerId={layer.id}
+          rig={rig}
+          motion={layer.kind === 'model' ? layer.motion : undefined}
+          change={change}
+        />
+      )}
+      {layer.kind === 'model' && <MotionEditor layer={layer} change={change} />}
+      {layer.kind === 'model' && layer.motion?.root && (
+        <SwitchRow
+          label="Moves by its root bone"
+          checked={layer.rootMotion ?? true}
+          onChange={(on) =>
+            update('rootMotion', (current) =>
+              current.kind === 'model'
+                ? { ...current, rootMotion: on ? undefined : false }
+                : current,
+            )
+          }
+        />
+      )}
 
       {isMakerLayerTurnable(layer) && (
         <>
           {IMAGE_VALUES.filter(({ field }) => {
             if (field === 'alpha') return ['image', 'text', 'solid'].includes(layer.kind)
             if (field === 'brightness') return layer.kind === 'image'
-            if (field === 'rotation' && layer.follow?.align) return false
+            // In a 3D scene it turns on three axes under Position
+            if (document.space) return false
             return !locked
           }).map(({ field, label, initial, ...range }) => {
             const value = numbers[field] ?? initial
@@ -178,8 +271,11 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
               </InspectorRow>
             )
           })}
-          {layer.kind !== 'group' &&
-            (layer.kind === 'particle' ||
+          {!document.space &&
+            layer.kind !== 'group' &&
+            // A system made here has its own switch for it
+            !(layer.kind === 'particle' && layer.system) &&
+            ((layer.kind === 'particle' && !layer.file) ||
               box.tiltX ||
               box.tiltY ||
               box.parentAxes ||
@@ -245,10 +341,13 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
         </>
       )}
 
+      {hasMaterial(layer) && <PictureMaterial layer={layer} change={change} />}
+
       {layer.kind === 'light' && (
         <LightSettings
           layer={layer}
-          longest={Math.max(document.width, document.height)}
+          longest={document.space ? 30 : Math.max(document.width, document.height)}
+          space={document.space !== undefined}
           locked={locked}
           update={(field, edit) =>
             update(field, (current) =>
@@ -258,12 +357,51 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
         />
       )}
 
+      {layer.kind === 'sprite' && (
+        <SpriteSettings
+          layer={layer}
+          update={(field, edit) =>
+            update(field, (current) =>
+              current.kind === 'sprite' ? { ...current, ...edit } : current,
+            )
+          }
+        />
+      )}
+
+      {layer.kind === 'model' && (
+        <MaterialSettings
+          layer={layer}
+          space={document.space !== undefined}
+          update={(group, file, edit) =>
+            change((current) => changeModelMaterial(current, file, edit), { group })
+          }
+        />
+      )}
+
+      {layer.kind === 'camera' && (
+        <CameraSettings document={document} layer={layer} change={change} />
+      )}
+
       {layer.kind === 'model' && (
         <p className="text-muted-foreground px-1 pb-1 text-xs">
           Lit by light layers, and by Ambient under Scene
         </p>
       )}
+      {canDrawSpace && document.space && layer.kind === 'model' && (
+        <SwitchRow
+          label="Casts a shadow"
+          checked={layer.castShadow ?? true}
+          onChange={(on) =>
+            update('castShadow', (current) =>
+              current.kind === 'model'
+                ? { ...current, castShadow: on ? undefined : false }
+                : current,
+            )
+          }
+        />
+      )}
       {layer.kind === 'model' &&
+        !document.space &&
         !locked &&
         (['X', 'Y', 'Z'] as const).map((axis, index) => {
           const set = (degrees: number) =>
@@ -331,7 +469,7 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
           <InspectorRow label="Font">
             {(labelId) => (
               <SelectControl
-                options={MAKER_FONTS}
+                options={fontOptions(document, layer.font)}
                 value={layer.font}
                 labelledBy={labelId}
                 onChange={(font) =>
@@ -343,6 +481,12 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
               />
             )}
           </InspectorRow>
+          <ImportButton
+            label="Import font"
+            target="font"
+            accept={MAKER_FONT_EXTENSIONS}
+            onImport={(font) => change((current) => importFont(current, layer.id, font))}
+          />
           {!layer.outline && layer.blur === undefined && !layer.shadow && (
             <SwitchRow
               label="Smooth scaling"
@@ -398,38 +542,44 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
 
       {layer.kind === 'particle' && (
         <>
-          <InspectorRow label="Preset">
-            {(labelId) => (
-              <SelectControl
-                options={MAKER_PARTICLE_OPTIONS.map((preset) => ({
-                  label: preset.label,
-                  value: preset.id,
-                }))}
-                value={layer.preset}
-                labelledBy={labelId}
-                onChange={(id) =>
-                  update('preset', (current) => {
-                    const preset = MAKER_PARTICLE_OPTIONS.find((option) => option.id === id)
-                    return current.kind === 'particle' && preset
-                      ? {
-                          ...current,
-                          preset: preset.id,
-                          name:
-                            current.name ===
-                            MAKER_PARTICLE_OPTIONS.find((entry) => entry.id === current.preset)
-                              ?.name
-                              ? preset.name
-                              : current.name,
-                          perspective: undefined,
-                        }
-                      : current
-                  })
-                }
-                triggerClassName={cn(PANEL_FIELD, 'h-7 w-full max-w-none text-xs')}
-              />
-            )}
-          </InspectorRow>
-          {particleNote(layer.preset) && (
+          {!layer.system && (
+            <InspectorRow label="Preset">
+              {(labelId) => (
+                <SelectControl
+                  options={[
+                    // One that came with an opened wallpaper, until another is picked
+                    ...(layer.preset === 'custom'
+                      ? [{ label: 'The wallpaper’s own', value: 'custom' }]
+                      : []),
+                    ...MAKER_PARTICLE_OPTIONS.map(({ id, label }) => ({ label, value: id })),
+                  ]}
+                  value={layer.preset}
+                  labelledBy={labelId}
+                  onChange={(id) =>
+                    update('preset', (current) => {
+                      const preset = MAKER_PARTICLE_OPTIONS.find((option) => option.id === id)
+                      return current.kind === 'particle' && preset
+                        ? {
+                            ...current,
+                            preset: preset.id,
+                            file: undefined,
+                            name:
+                              current.name ===
+                              MAKER_PARTICLE_OPTIONS.find((entry) => entry.id === current.preset)
+                                ?.name
+                                ? preset.name
+                                : current.name,
+                            perspective: undefined,
+                          }
+                        : current
+                    })
+                  }
+                  triggerClassName={cn(PANEL_FIELD, 'h-7 w-full max-w-none text-xs')}
+                />
+              )}
+            </InspectorRow>
+          )}
+          {!layer.system && particleNote(layer.preset) && (
             <p className="text-muted-foreground px-1 text-xs">{particleNote(layer.preset)}</p>
           )}
           {MAKER_PARTICLE_VALUES.map(({ field, label }) => {
@@ -483,56 +633,33 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
               />
             )}
           </InspectorRow>
+          <ParticleEditor key={layer.id} document={document} layer={layer} change={change} />
         </>
       )}
       {layer.kind === 'sound' && (
-        <>
-          <p className="text-muted-foreground px-1 pb-1 text-xs">The preview plays no sound</p>
-          <InspectorRow label="Loop">
-            {(labelId) => (
-              <Switch
-                checked={layer.loop}
-                onCheckedChange={(loop) =>
-                  update('loop', (current) =>
-                    current.kind === 'sound' ? { ...current, loop } : current,
-                  )
-                }
-                aria-labelledby={labelId}
-                className="ml-auto"
-              />
-            )}
-          </InspectorRow>
-          <InspectorRow label="Volume">
-            {(labelId) => (
-              <ValueSlider
-                min={0}
-                max={1}
-                step={0.01}
-                floor={0}
-                ceiling={1}
-                value={layer.volume}
-                labelledBy={labelId}
-                onChange={(volume) =>
-                  update('volume', (current) =>
-                    current.kind === 'sound' ? { ...current, volume } : current,
-                  )
-                }
-              />
-            )}
-          </InspectorRow>
-        </>
+        <SoundSettings
+          layer={layer}
+          update={(field, edit) =>
+            update(field, (current) => (current.kind === 'sound' ? edit(current) : current))
+          }
+        />
       )}
 
       {isMakerGroup(layer) &&
         document.layers.toReversed().map(
           (member) =>
-            (member.kind === 'image' || member.kind === 'solid') &&
-            !isMakerGroup(member) && (
+            canGroup(document, member) &&
+            (canDrawSpace || !needsSpace(member)) &&
+            groupsFor(document, member).some(({ id }) => id === layer.id) && (
               <InspectorRow key={member.id} label={layerLabel(member)}>
                 {(labelId) => (
                   <Switch
-                    checked={member.parent === layer.id}
-                    disabled={locked || layerLocked(document, member) || !!member.follow}
+                    checked={layerGroup(member) === layer.id}
+                    disabled={
+                      locked ||
+                      layerLocked(document, member) ||
+                      ('follow' in member && !!member.follow)
+                    }
                     onCheckedChange={(inGroup) =>
                       change((current) =>
                         setLayerGroup(current, member.id, inGroup ? layer.id : undefined),
@@ -562,7 +689,9 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
                     layer.id,
                     value === ALWAYS
                       ? undefined
-                      : { name: name || undefined, condition: condition || undefined },
+                      : value.startsWith('@')
+                        ? { checkbox: value.slice(1) }
+                        : { name: name || undefined, condition: condition || undefined },
                   ),
                 )
               }}

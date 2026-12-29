@@ -15,7 +15,7 @@ depends=('alsa-lib' 'gtk3' 'mesa' 'nss' 'libpulse')
 optdepends=(
   'xorg-xrandr: detect monitors on X11'
   'wlr-randr: detect monitors on wlroots compositors (Sway, River, ...)'
-  'ffmpeg: show the resolution of video wallpapers'
+  'ffmpeg: show the resolution of video wallpapers, render Create projects to video'
   'swaybg: show still image wallpapers'
 )
 provides=("$_pkgname")
