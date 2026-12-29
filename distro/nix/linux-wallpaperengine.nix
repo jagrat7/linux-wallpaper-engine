@@ -52,7 +52,7 @@ stdenv.mkDerivation (finalAttrs: {
   version = "1.4.0";
 
   src = fetchurl {
-    url = "https://github.com/jagrat7/wallpaperengine/releases/download/v${finalAttrs.version}/linux-wallpaperengine-${finalAttrs.version}-linux-x86_64.tar.gz";
+    url = "https://github.com/jagrat7/lovely/releases/download/v${finalAttrs.version}/linux-wallpaperengine-${finalAttrs.version}-linux-x86_64.tar.gz";
     hash = "sha256-MEjtN1axDRRM/cEW7U/d48U3T9FZR5SKGsDvKQMGeR4=";
   };
 
@@ -123,7 +123,7 @@ stdenv.mkDerivation (finalAttrs: {
 
   meta = {
     description = "Wallpaper Engine wallpapers on Linux, from WallpaperX's fork";
-    homepage = "https://github.com/jagrat7/wallpaperengine";
+    homepage = "https://github.com/jagrat7/lovely";
     license = lib.licenses.gpl3Only;
     sourceProvenance = [ lib.sourceTypes.binaryNativeCode ];
     platforms = [ "x86_64-linux" ];

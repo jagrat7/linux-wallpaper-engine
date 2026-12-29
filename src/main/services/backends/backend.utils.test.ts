@@ -806,14 +806,14 @@ describe('the fork', () => {
   it('reads a build of upstream, or of another fork, as unusable', () => {
     expect(unusableReason(FORK_ENGINE, ran(ENGINE_HELP))).toBeUndefined()
     expect(unusableReason(FORK_ENGINE, ran(UPSTREAM_ENGINE_HELP))).toBe(
-      'This version of linux-wallpaperengine cannot be used: `linux-wallpaperengine` has no --headless, --frame-stream. linux-wallpaperengine 1.2.0 or later from jagrat7/wallpaperengine is needed.',
+      'This version of linux-wallpaperengine cannot be used: `linux-wallpaperengine` has no --headless, --frame-stream. linux-wallpaperengine 1.2.0 or later from jagrat7/lovely is needed.',
     )
   })
 })
 
 // Where a build the app downloaded from our fork came from
 const fromFork = (version: string) => ({
-  source: { kind: 'release', package: 'jagrat7/wallpaperengine' } as const,
+  source: { kind: 'release', package: 'jagrat7/lovely' } as const,
   version,
 })
 
@@ -1039,7 +1039,7 @@ describe('the release route', () => {
       route: {
         method: 'release',
         tool: 'github',
-        package: 'jagrat7/wallpaperengine',
+        package: 'jagrat7/lovely',
         elevated: false,
       },
     }
@@ -1101,7 +1101,7 @@ describe('releaseSource', () => {
   it('names a file under a downloaded build by its repository and tag', () => {
     expect(releaseSource(`${folder}/v1.2.0/linux-wallpaperengine`, USER_DATA, FORK_ENGINE)).toEqual(
       {
-        source: { kind: 'release', package: 'jagrat7/wallpaperengine' },
+        source: { kind: 'release', package: 'jagrat7/lovely' },
         version: '1.2.0',
       },
     )
@@ -1154,7 +1154,7 @@ describe('pickReleaseBuild', () => {
   })
 
   it('refuses an answer it cannot read, a tag that is not a plain name, and a release without both files', () => {
-    const where = 'the latest jagrat7/wallpaperengine release'
+    const where = 'the latest jagrat7/lovely release'
     for (const answer of [null, 'x', {}, { tag_name: 'v1', assets: 'none' }, { assets: [] }]) {
       expect(pickReleaseBuild(FORK_ENGINE, answer)).toEqual({
         error: `GitHub's answer about ${where} could not be read.`,
@@ -1190,7 +1190,7 @@ describe('pickReleaseBuild', () => {
       }),
     ).toEqual({
       error:
-        'The latest jagrat7/wallpaperengine release is 1.1.0, older than the 1.2.0 this version of the app needs.',
+        'The latest jagrat7/lovely release is 1.1.0, older than the 1.2.0 this version of the app needs.',
     })
   })
 })

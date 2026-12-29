@@ -3,7 +3,7 @@
 
 [![GitHub Downloads](https://img.shields.io/github/downloads/jagrat7/linux-wallpaper-engine/total?style=for-the-badge&logo=linux&logoColor=white&label=Downloads)](https://github.com/jagrat7/linux-wallpaper-engine/releases) [![GitHub Release](https://img.shields.io/github/v/release/jagrat7/linux-wallpaper-engine?style=for-the-badge&logo=githubactions&logoColor=white)](https://github.com/jagrat7/linux-wallpaper-engine/releases/latest) [![GitHub Stars](https://img.shields.io/github/stars/jagrat7/linux-wallpaper-engine?style=for-the-badge&logo=starship&logoColor=white)](https://github.com/jagrat7/linux-wallpaper-engine/stargazers)
 
-This app aims to be a fully functional linux implementation of [Wallpaper Engine](https://store.steampowered.com/app/431960/Wallpaper_Engine/), which offers the best dynamic wallpapers. It uses [our fork](https://github.com/jagrat7/wallpaperengine) of [linux-wallpaperengine](https://github.com/Almamu/linux-wallpaperengine) to apply the wallpapers and [steamworks.js](https://github.com/ceifa/steamworks.js) to interact with the Steam Workshop.
+This app aims to be a fully functional linux implementation of [Wallpaper Engine](https://store.steampowered.com/app/431960/Wallpaper_Engine/), which offers the best dynamic wallpapers. It uses [our fork](https://github.com/jagrat7/lovely) of [linux-wallpaperengine](https://github.com/Almamu/linux-wallpaperengine) to apply the wallpapers and [steamworks.js](https://github.com/ceifa/steamworks.js) to interact with the Steam Workshop.
 
 ![Overview](preview.gif)
 
@@ -33,7 +33,7 @@ You need to own and install [Wallpaper Engine](https://store.steampowered.com/ap
 
 ### 2. Install linux-wallpaperengine
 
-The app draws wallpapers with its own build of linux-wallpaperengine, from [our fork](https://github.com/jagrat7/wallpaperengine). Upstream [Almamu/linux-wallpaperengine](https://github.com/Almamu/linux-wallpaperengine) lacks what the wallpaper maker needs, such as off-screen previews (`--headless`, `--frame-stream`), camera shake and zoom fixes.
+The app draws wallpapers with its own build of linux-wallpaperengine, from [our fork](https://github.com/jagrat7/lovely). Upstream [Almamu/linux-wallpaperengine](https://github.com/Almamu/linux-wallpaperengine) lacks what the wallpaper maker needs, such as off-screen previews (`--headless`, `--frame-stream`), camera shake and zoom fixes.
 
 You don't need to build it. When the app needs it, it offers **Install** (in Settings, or when you apply a wallpaper). Install downloads the fork's latest release, checks it against its published SHA-256, and unpacks it into the app's own folder, `~/.config/Linux Wallpaper Engine/backends/linux-wallpaperengine/`. It asks for no password and uses no package manager. The app then runs that build ahead of any `linux-wallpaperengine` on your PATH.
 
@@ -41,7 +41,7 @@ Each app release names the fork release it was shipped with. After an app update
 
 The release is built for x86_64 with its libraries bundled, and needs glibc 2.39 or newer: Arch, Fedora 40 or newer, Ubuntu 24.04 or newer, Debian 13. Wayland works with compositors that support wlr-layer-shell-unstable, while X11 requires XRandr and `--screen-root <screen_name>` (as shown in `xrandr`) and currently does not work if a compositor or desktop environment (e.g. GNOME, KDE, Nautilus) is drawing the background. On NixOS, the flake's package (step 3) brings it.
 
-To install it by hand instead, download `linux-wallpaperengine-<version>-linux-x86_64.tar.gz` from the [fork's releases](https://github.com/jagrat7/wallpaperengine/releases/latest), unpack it and put it on your PATH:
+To install it by hand instead, download `linux-wallpaperengine-<version>-linux-x86_64.tar.gz` from the [fork's releases](https://github.com/jagrat7/lovely/releases/latest), unpack it and put it on your PATH:
 
 ```bash
 mkdir -p ~/.local/lib/linux-wallpaperengine ~/.local/bin
