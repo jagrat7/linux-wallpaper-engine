@@ -87,8 +87,7 @@ deb:
     - libxcb-shape0
 
 rpm:
-  # At level 9, the default, xz runs out of memory on the engine's size with many cores, and
-  # rpmbuild then writes a cut-off package without an error
+  # At level 9, the default, xz takes over 8 GB on the engine's size with 16 cores
   fpm:
     - --rpm-compression-level
     - '6'
