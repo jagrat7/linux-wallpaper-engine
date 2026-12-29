@@ -52,7 +52,7 @@ const FEATURES = `wraploop, layer-keyframes, animation-events, local-web, paths,
  * load its wallpaper does. A wallpaper folder holding `backend-stderr.txt` has
  * that written to stderr, and one holding `backend-exits` dies after writing it.
  * `--check-model` says every file is a model it can draw, and `--help` names the features of
- * Lovely 1.5.2, wrapped as it wraps them.
+ * Lovely 1.5.3, wrapped as it wraps them.
  *
  * With `real`, the path of a real Lovely, it records its argv the
  * same way and then becomes that program, with the same pid and run marker.
