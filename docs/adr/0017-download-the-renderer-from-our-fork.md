@@ -1,6 +1,6 @@
 # 17. The app downloads linux-wallpaperengine from our fork's releases
 
-Status: accepted, 2026-12-07. Builds on ADRs 0009 and 0014. Its program is called `lovely` since ADR 0019.
+Status: replaced by ADR 0020, 2026-12-29. Accepted, 2026-12-07. Builds on ADRs 0009 and 0014. Its program is called `lovely` since ADR 0019.
 
 ## Context
 

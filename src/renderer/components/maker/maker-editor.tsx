@@ -686,7 +686,7 @@ export function MakerEditor({
                       id={project.id}
                       document={document}
                       selected={typeof part === 'number' ? part : selected?.id}
-                      canTest={snapshot.canStream && snapshot.canRunEvents && isElectronRenderer()}
+                      canTest={isElectronRenderer()}
                       followsHdr={snapshot.canUseSceneApi}
                       change={change}
                     />
@@ -833,11 +833,8 @@ export function MakerEditor({
                         seek={space.seek}
                         showPathAt={setPlayhead}
                         canShare={snapshot.canShareAnimations}
-                        canWrapLoop={snapshot.canWrapLoop}
-                        canAnimateLayers={snapshot.canAnimateLayers}
                         canDrawParticles={snapshot.canDrawParticles}
-                        canRunEvents={snapshot.canRunEvents}
-                        live={isElectronRenderer() && snapshot.canEditLive && snapshot.canStream}
+                        live={isElectronRenderer()}
                       />
                     }
                   >
@@ -847,7 +844,6 @@ export function MakerEditor({
                       project={project}
                       width={document.width}
                       height={document.height}
-                      canRender={snapshot.canRender}
                       version={editor.version}
                       pending={editor.behind}
                       onDropImage={(file) => {
@@ -979,7 +975,7 @@ export function MakerEditor({
                   <AssetBrowser
                     cameras={snapshot.canDrawSpace}
                     project={project}
-                    live={snapshot.canStream && isElectronRenderer()}
+                    live={isElectronRenderer()}
                     onAdd={addLayer}
                     onClose={() => setAssets(false)}
                   />

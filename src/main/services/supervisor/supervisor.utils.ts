@@ -1,9 +1,7 @@
-import { KIND_RENDERERS, type RendererId } from '@wallpaperx/contracts/provider'
-import type { IRenderer, StartError, StartFailureReason } from '@wallpaperx/contracts/renderer'
+import type { StartError, StartFailureReason } from '@wallpaperx/contracts/renderer'
 import type { Placement, ScreenState, ShowResult } from '@wallpaperx/contracts/supervisor'
-import { WINDOW_SCREEN, type ScreenItem, type WallpaperKind } from '@wallpaperx/contracts/wallpaper'
-import { Cause, Data, Effect } from 'effect'
-import type { RendererService } from '../renderers/renderer'
+import { WINDOW_SCREEN, type ScreenItem } from '@wallpaperx/contracts/wallpaper'
+import { Data } from 'effect'
 import type { PlacedItem } from './supervisor.types'
 
 /** Why a command is refused once the app is quitting. */
@@ -86,11 +84,10 @@ export const restartPlacements = (
 
 /**
  * Whether a start that failed for `reason` keeps what its screens showed,
- * saved and not live, so the next start brings it back once the backend is
- * installed or updated. Any other failure forgets the screens.
+ * saved and not live, so the next start brings it back once the engine
+ * runs. Any other failure forgets the screens.
  */
-export const keepsScreens = (reason: StartFailureReason): boolean =>
-  reason === 'missing-backend' || reason === 'unusable-backend'
+export const keepsScreens = (reason: StartFailureReason): boolean => reason === 'engine-unavailable'
 
 /** A start of `screens` that failed with `error`, as a show reports it. */
 export const startFailure = (
@@ -102,51 +99,3 @@ export const startFailure = (
   // An error made without a message has an empty one
   message: error.message || undefined,
 })
-
-// ── Picking a renderer ─────────────────────────────────────────────────────
-
-/**
- * Which renderer shows this item: renderer `id`, as `chooseRenderer` names it
- * for the item's kind, when it draws that kind. Only the supervisor decides.
- */
-export const pickRenderer = (
-  renderers: Readonly<Record<RendererId, IRenderer>>,
-  item: ScreenItem,
-  id: RendererId | undefined,
-): IRenderer | undefined => {
-  const renderer = id === undefined ? undefined : renderers[id]
-  return renderer?.kinds.includes(item.kind) ? renderer : undefined
-}
-
-/** Every renderer that can draw `kind`, whichever is chosen, so what any of them left can be cleared. */
-export const renderersFor = (
-  renderers: Readonly<Record<RendererId, IRenderer>>,
-  kind: WallpaperKind,
-): IRenderer[] => KIND_RENDERERS[kind].map((id) => renderers[id])
-
-/**
- * The renderer that draws `kind` now, as the renderer service's `detect` makes it
- * active, and why it is not the chosen one. A kind with one renderer gets it
- * without asking; the first renderer for the kind when detection fails.
- */
-export const chooseRenderer = (
-  renderer: RendererService['Service'],
-  kind: WallpaperKind,
-): Effect.Effect<{ id: RendererId | undefined; fallback?: string }> => {
-  const [first, ...others] = KIND_RENDERERS[kind]
-  if (others.length === 0) return Effect.succeed({ id: first })
-  return renderer.detect().pipe(
-    Effect.map((detected) => {
-      const found = detected.find((entry) => entry.kind === kind)
-      return found
-        ? { id: found.active, ...(found.fallback && { fallback: found.fallback }) }
-        : { id: first }
-    }),
-    Effect.catchCause((cause) =>
-      Effect.logError(
-        `Picking the renderer for ${kind} failed, using ${first}:`,
-        Cause.squash(cause),
-      ).pipe(Effect.as({ id: first })),
-    ),
-  )
-}

@@ -28,10 +28,8 @@ describe('wallpaperAction', () => {
     expect(wallpaperAction(SCENE, { ...IDLE, ...state })).toBe(action)
   })
 
-  it.each([
-    { kind: 'wallpaper-engine', type: 'application' },
-    { kind: 'video', type: 'video' },
-  ] as const)('offers nothing for what nothing here can draw: $kind, $type', (wallpaper) => {
+  it('offers nothing for a Windows program', () => {
+    const wallpaper = { type: 'application' } as const
     expect(wallpaperAction(wallpaper, IDLE)).toBeUndefined()
     expect(wallpaperAction(wallpaper, { ...IDLE, path: PATH })).toBeUndefined()
   })

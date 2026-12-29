@@ -55,14 +55,16 @@ jobs:
       - name: Install packaging tools
         run: sudo apt-get update -qq && sudo apt-get install -y -qq rpm
 
-      # bun's packages, and the Electron and AppImage tool downloads electron-builder makes
+      # bun's packages, the Electron and AppImage tool downloads electron-builder makes,
+      # and the engine the app ships with (scripts/engine.mjs)
       - uses: actions/cache@v6
         with:
           path: |
             ~/.bun/install/cache
             ~/.cache/electron
             ~/.cache/electron-builder
-          key: packaging-${{ hashFiles('bun.lock') }}
+            .cache/engine/*.tar.gz
+          key: packaging-${{ hashFiles('bun.lock', 'engine.json') }}
           restore-keys: packaging-
 
       - name: Install dependencies
@@ -177,14 +179,15 @@ jobs:
             ~/.bun/install/cache
             ~/.cache/electron
             ~/.cache/electron-builder
-          key: packaging-${{ hashFiles('bun.lock') }}
+            .cache/engine/*.tar.gz
+          key: packaging-${{ hashFiles('bun.lock', 'engine.json') }}
           restore-keys: packaging-
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
       - name: Build the app
-        run: bun run build
+        run: bun run engine && bun run build
 
       - name: Install playwright-core
         run: dev/verify/lwe setup

@@ -961,7 +961,7 @@ describe('layers that cover everything', () => {
   })
 
   it('animate their look and effects, but have no place to animate', () => {
-    const properties = new Set(channels(layer, true).map(({ property }) => property))
+    const properties = new Set(channels(layer).map(({ property }) => property))
     expect([...properties]).toEqual(['alpha', 'brightness', 'color', 'visible'])
   })
 })

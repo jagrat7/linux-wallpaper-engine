@@ -1758,7 +1758,6 @@
   "@wallpaperx/maker-path" = copyPathToStore ../../packages/maker-path;
   "@wallpaperx/maker-settings" = copyPathToStore ../../packages/maker-settings;
   "@wallpaperx/maker-space" = copyPathToStore ../../packages/maker-space;
-  "@wallpaperx/provider-setup" = copyPathToStore ../../packages/provider-setup;
   "@wallpaperx/puppet" = copyPathToStore ../../packages/puppet;
   "@wallpaperx/wallpaper-key" = copyPathToStore ../../packages/wallpaper-key;
   "@wallpaperx/workshop-cursor" = copyPathToStore ../../packages/workshop-cursor;

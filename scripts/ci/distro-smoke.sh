@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Installs a release package in a clean distro container, checks its desktop
 # integration, launches it as a normal user under Xvfb, and drives it with
-# smoke-app.mjs. No GPU and no lovely: this proves the package
-# installs and the app starts, not that wallpapers render.
+# smoke-app.mjs. No GPU: this proves the package installs, and that the app and
+# the engine in it start, not that wallpapers render.
 #   1. install the package; the desktop entry's Exec= and Icon= resolve
 #   2. a plain launch, with Chromium's sandbox on, loads the UI
 #   3. the autostart entry the app writes starts the installed app
@@ -95,7 +95,7 @@ case "$distro" in
   arch)
     # Builds the AUR PKGBUILD from this run's zip instead of the published release.
     # pacman installs the package's declared dependencies itself, so a missing one
-    # fails here. The app downloads lovely itself, so it is not one.
+    # fails here.
     # pkgver can't hold a hyphen, so a pre-release like 0.5.0-beta.1 becomes 0.5.0_beta.1.
     pkgver="${version//-/_}"
     in_root "pacman -Syu --noconfirm --needed -q xorg-server-xvfb xorg-xauth procps-ng gcc-libs >/dev/null
@@ -155,6 +155,16 @@ in_user "cd ~ && $launch_env setsid nohup xvfb-run -n $port -s '-screen 0 1280x8
   $launch --remote-debugging-port=$port >app.log 2>&1 </dev/null &"
 
 node "$repo/scripts/ci/smoke-app.mjs" "$port" "$out_dir"
+
+# Debian 12 is older than the engine supports, so only the other two run it
+if [[ "$distro" == fedora || "$distro" == arch ]]; then
+  log "$distro: starting the engine that ships with the app"
+  in_user "engine=\"\$($pkg_files | grep '/resources/engine/lovely\$')\"
+    cd \"\$(dirname \"\$engine\")\"
+    [[ \"\$(./lovely --version)\" == '$(node -p "require('$repo/engine.json').version")' ]]
+    missing=\"\$(find . -type f \\( -name '*.so*' -o -perm -u+x \\) -exec ldd {} + 2>/dev/null | grep 'not found' | sort -u || true)\"
+    [[ -z \"\$missing\" ]] || { echo \"the engine needs libraries the package does not bring: \$missing\" >&2; exit 1; }"
+fi
 
 log "$distro: checking that Chromium's sandbox is on"
 # With the sandbox on, the renderers (forked from the sandboxed zygote, whose

@@ -1,7 +1,7 @@
 import { Effect, FiberHandle } from 'effect'
 import { app } from 'electron'
 import type { ScanReportEntry } from '@wallpaperx/contracts/compatibility'
-import { WALLPAPER_ENGINE_BACKEND, type WallpaperKey } from '@wallpaperx/contracts/provider'
+import type { WallpaperKey } from '@wallpaperx/contracts/provider'
 import {
   parseWallpaperKey,
   pickRandomWallpaper,
@@ -16,14 +16,14 @@ import {
   type WallpaperProperty,
 } from '@wallpaperx/contracts/wallpaper'
 import { WallpaperRpcs } from '../../../shared/rpc/wallpaper'
-import { BackendService } from '../../services/backends/backend'
 import { CompatibilityService } from '../../services/compatibility'
 import { PlaylistService } from '../../services/playlists/playlist'
 import { ProviderService } from '../../services/providers/provider'
-import { RendererService } from '../../services/renderers/renderer'
+import { RendererService } from '../../services/renderer/renderer'
 import { RotationService } from '../../services/rotation/rotation'
 import { SettingsService } from '../../services/settings'
 import { SupervisorService } from '../../services/supervisor/supervisor'
+import { engineFeatures } from '../../utils/engine'
 import { showOutcome } from '../../utils/supervisor'
 import { shortcutIcon } from '../../utils/shortcut-icon'
 import { listProperties, readProjectSummary } from '../../utils/wallpaper-properties'
@@ -42,7 +42,6 @@ const NEEDS_SCENE_MEDIA: WallpaperProperty['type'][] = [
 
 export const WallpaperHandlers = WallpaperRpcs.toLayer(
   Effect.gen(function* () {
-    const backends = yield* BackendService
     const compatibility = yield* CompatibilityService
     const playlists = yield* PlaylistService
     const provider = yield* ProviderService
@@ -114,26 +113,18 @@ export const WallpaperHandlers = WallpaperRpcs.toLayer(
       })
 
     // An installed wallpaper, preferring one that is not already showing. Only what
-    // is on disk now: a wallpaper saved before its files went cannot play. In window
-    // mode, only one that can open in the window
+    // is on disk now: a wallpaper saved before its files went cannot play
     const applyRandom = (screen?: string) =>
       Effect.gen(function* () {
-        const installed = yield* provider.readLibrary({ settled: true })
-        if (installed.length === 0) return { success: false, error: 'No wallpapers installed' }
-        const { windowMode } = yield* settings.loadSettings
-        const wallpapers = windowMode
-          ? installed.filter(({ kind }) => KIND_CAPABILITIES[kind].windowed)
-          : installed
-        if (wallpapers.length === 0) {
-          return { success: false, error: 'No installed wallpaper can open in window mode' }
-        }
+        const wallpapers = yield* provider.readLibrary({ settled: true })
+        if (wallpapers.length === 0) return { success: false, error: 'No wallpapers installed' }
 
         const showing = new Set(
           [...supervisor.screens().values()].map(({ item }) => item.wallpaperId),
         )
         const pick = pickRandomWallpaper(wallpapers, showing)
         const result = yield* showWallpaper(wallpaperKey(pick.provider, pick.id), pick.kind, screen)
-        return { ...result, wallpaperTitle: pick.title, wallpaperKind: pick.kind }
+        return { ...result, wallpaperTitle: pick.title }
       })
 
     const stop = (screen?: string | string[]) =>
@@ -255,12 +246,7 @@ export const WallpaperHandlers = WallpaperRpcs.toLayer(
     })
 
     return {
-      'wallpaper.getWallpapers': () =>
-        provider.readCatalog({
-          wallpaperEngineShowing: [...supervisor.screens().values()].some(
-            ({ live, item }) => live && item.kind === 'wallpaper-engine',
-          ),
-        }),
+      'wallpaper.getWallpapers': () => provider.readCatalog(),
       'wallpaper.invalidateCache': () => Effect.as(provider.refreshLibrary(), success),
       'wallpaper.remove': ({ id }) =>
         provider.mutate({ kind: 'remove', id }).pipe(Effect.catchTag('ProviderRejected', refused)),
@@ -270,11 +256,8 @@ export const WallpaperHandlers = WallpaperRpcs.toLayer(
           const assetsDir =
             settings.getSetting('assetsDir') ?? (yield* playlists.resolveWallpaperEngineAssetsDir())
           const properties = yield* listProperties(path, { locale: app.getLocale(), assetsDir })
-          // An older renderer ignores what the user picks for these
-          const engine = (yield* backends.query([WALLPAPER_ENGINE_BACKEND])).get(
-            WALLPAPER_ENGINE_BACKEND.command,
-          )
-          return engine?.accepts?.includes('scene-media')
+          // A Lovely without this ignores what the user picks for these
+          return (yield* engineFeatures).has('scene-media')
             ? properties
             : properties.filter(({ type }) => !NEEDS_SCENE_MEDIA.includes(type))
         }),

@@ -81,7 +81,6 @@ async function capture(name: string, target?: Target): Promise<Pixels> {
     assetsDir,
     width: WIDTH / 2,
     height: HEIGHT / 2,
-    headless: true,
     settleMs: target && 'preset' in target ? 2500 : 500,
   })
   if (keep) writeFileSync(join(keep, `${name}.png`), png)

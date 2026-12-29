@@ -30,8 +30,7 @@ import { MakerService } from './services/maker/maker.ts'
 import { makerPreviewResponse } from './utils/maker-project.ts'
 import { MAKER_PREVIEW_SCHEME } from '@wallpaperx/contracts/maker'
 import { APP_PAGE_ROUTES, type AppPage } from '@wallpaperx/contracts/app'
-import { RENDERER_BACKENDS } from '@wallpaperx/contracts/provider'
-import { withReleaseFolders } from './utils/host.ts'
+import { removeFormerEngines, useEngine } from './utils/engine.ts'
 import { pageFromArgv, pageFromLaunchData, revealWindow } from './utils/launch.ts'
 
 // Global ref to tray to avoid GC
@@ -151,11 +150,11 @@ const notifyDisplayChange = () => serviceOf(runtime, InvalidationService).emit('
 void app.whenReady().then(() => {
   if (!isPrimaryInstance) return
 
-  // The backends the app downloads run ahead of any copy on PATH, for every lookup and spawn
-  process.env.PATH = withReleaseFolders(
-    process.env.PATH,
-    app.getPath('userData'),
-    Object.values(RENDERER_BACKENDS),
+  runtime.runSync(useEngine)
+  runtime.runFork(
+    removeFormerEngines(app.getPath('userData')).pipe(
+      logFailures("Removing an earlier version's engine failed:"),
+    ),
   )
 
   startRpcServer(runtime)

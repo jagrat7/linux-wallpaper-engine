@@ -6,19 +6,18 @@ import { IMAGE_FILE_EXTENSIONS, type Wallpaper } from '@wallpaperx/contracts/wal
 import { bootApp, onInvalidate, type TestApp } from '#test/helpers/app'
 import { params, timeout } from '#test/helpers/arbitraries'
 import { trashFolder } from '#test/helpers/electron'
-import { waitFor, writeFakeSwaybg } from '#test/helpers/fake-commands'
+import { waitFor } from '#test/helpers/fake-commands'
 import { createTestEnv } from '#test/helpers/test-env'
 import { ProviderService } from '../provider'
 
 // The local provider (JAG-228, ADR 0011) through the RPC routes a user's clicks
 // reach: `provider.mutate` adds and removes folders, `wallpaper.getWallpapers`
-// lists them, `wallpaper.setWallpaper` shows one with the fake swaybg and
+// lists them, `wallpaper.setWallpaper` shows one with the fake Lovely and
 // `wallpaper.remove` moves one to the machine's trash. Folders are real temporary
 // folders under the test machine's HOME, with file names a user could give them.
 
 const STEAM_ID = '402000001'
 const env = createTestEnv({ wallpapers: [{ id: STEAM_ID }] })
-writeFakeSwaybg(env.bin)
 
 const PICTURES = path.join(env.home, 'Pictures')
 // Never added: links point into it, and a removal from it must be refused
@@ -456,7 +455,7 @@ describe('the local provider', () => {
   )
 
   it(
-    'shows a local image with swaybg on the screen asked, by its id',
+    'shows a local image on the screen asked, by its id',
     async () => {
       const screens = [env.screen('DP-1'), env.screen('HDMI-A-1')]
       await fc.assert(
@@ -480,7 +479,7 @@ describe('the local provider', () => {
               () => env.liveBackends().filter((live) => live.args.includes(screen)),
               (live) => live.length === 1,
             )
-            expect(backend.args).toEqual(['--output', screen, '--image', file, '--mode', 'fill'])
+            expect(backend.args.slice(0, 4)).toEqual(['--screen-root', screen, '--bg', file])
             expect(await app.sql('SELECT screen, wallpaper_id FROM screen_state')).toEqual([
               { screen, wallpaper_id: `local:${file}` },
             ])
@@ -520,53 +519,29 @@ describe('the local provider, by example', () => {
     expect(fs.existsSync(outside)).toBe(true)
   })
 
-  it('never picks an image at random in window mode, and keeps what the window shows', async () => {
+  it('picks images at random in window mode too, each wallpaper before one shows twice', async () => {
     await reset()
     await addFolder(folderPath('a'))
-    fs.writeFileSync(path.join(folderPath('a'), 'sea.png'), png(5, 5))
+    const sea = path.join(folderPath('a'), 'sea.png')
+    fs.writeFileSync(sea, png(5, 5))
     await localLibrary()
     await s.settings('settings.update', { windowMode: true })
     try {
-      // The second pick has only the image left that is not showing yet
+      const picked: unknown[] = []
       for (const _ of [1, 2]) {
-        expect(await s.wallpaper('wallpaper.random', {})).toMatchObject({
-          success: true,
-          wallpaperKind: 'wallpaper-engine',
-        })
-        expect(await app.sql('SELECT wallpaper_id FROM screen_state')).toEqual([
-          { wallpaper_id: `steam:${STEAM_ID}` },
-        ])
+        expect(await s.wallpaper('wallpaper.random', {})).toMatchObject({ success: true })
+        picked.push(...(await app.sql('SELECT wallpaper_id FROM screen_state')))
       }
+      expect(picked).toHaveLength(2)
+      expect(picked).toEqual(
+        expect.arrayContaining([
+          { wallpaper_id: `steam:${STEAM_ID}` },
+          { wallpaper_id: `local:${sea}` },
+        ]),
+      )
     } finally {
       await s.wallpaper('wallpaper.stopWalpaper', {})
       await s.settings('settings.update', { windowMode: false })
-    }
-  })
-
-  it('says a random pick was an image when the image backend is missing', async () => {
-    await reset()
-    await addFolder(folderPath('a'))
-    fs.writeFileSync(path.join(folderPath('a'), 'sea.png'), png(5, 5))
-    await s.settings('settings.update', { imageRenderer: 'swaybg' })
-    fs.rmSync(path.join(env.bin.binDir, 'swaybg'))
-    // A relaunch, so the app looks PATH up again
-    await app.quit()
-    s = await boot()
-    app = s.app
-    try {
-      await localLibrary()
-      // With the Steam wallpaper showing, only the image is left to pick
-      await s.wallpaper('wallpaper.setWallpaper', {
-        backgroundId: env.steam.folderOf({ id: STEAM_ID }),
-        screen: env.screen('DP-1'),
-      })
-      expect(
-        await s.wallpaper('wallpaper.random', { screen: env.screen('HDMI-A-1') }),
-      ).toMatchObject({ success: false, missingBackend: true, wallpaperKind: 'image' })
-    } finally {
-      await s.wallpaper('wallpaper.stopWalpaper', {})
-      writeFakeSwaybg(env.bin)
-      await s.settings('settings.update', { imageRenderer: null })
     }
   })
 

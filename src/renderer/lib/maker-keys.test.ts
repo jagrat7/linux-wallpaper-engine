@@ -33,7 +33,7 @@ const scene = (...layers: MakerLayer[]): MakerDocument => ({
   properties: [],
 })
 const rows = (document: MakerDocument, id: number) =>
-  channels(document.layers.find((layer) => layer.id === id) ?? null, true)
+  channels(document.layers.find((layer) => layer.id === id) ?? null)
 const row = (document: MakerDocument, id: number, field: string) => {
   const found = rows(document, id).find((channel) => channel.field === field)
   if (!found) throw new Error(`No channel ${field}`)
@@ -103,8 +103,7 @@ describe('an animation that layers share', () => {
     for (const add of [addLightLayer, addSpriteLayer, addCameraLayer]) {
       const plain = add({ ...scene(), space: MAKER_DEFAULT_VIEW })
       const [{ id }] = plain.layers
-      const row0 = (document: MakerDocument) =>
-        channels(document.layers[0], true, { space: true })[0]
+      const row0 = (document: MakerDocument) => channels(document.layers[0], { space: true })[0]
       const keyed = editKeys(plain, id, row0(plain), 10, { frame: 10, value: 2 })
       const shared = shareAnimation(keyed, id, row0(keyed), 'new')
       expect(shared.sharedAnimations).toHaveLength(1)

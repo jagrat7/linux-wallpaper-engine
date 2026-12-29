@@ -249,7 +249,7 @@ it('checks only the keys a property brings when it moves to a shorter clock', ()
   expect(fitsClock(at(document, 'origin.0'), short)).toBe(false)
 })
 
-it('gates brightness on renderer support and offers active Cursor Ripple values on both versions', () => {
+it('offers brightness, and the active values of Cursor Ripple', () => {
   const image = scene.layers[0]
   if (image.kind !== 'image') throw new Error('expected image')
   const layer = {
@@ -257,14 +257,13 @@ it('gates brightness on renderer support and offers active Cursor Ripple values 
     brightness: 1.4,
     effects: [{ ...image.effects[0], effect: 'cursorripple' }],
   }
-  const old = channels(layer)
-  expect(old.some((c) => c.field === 'brightness.0')).toBe(false)
-  expect(channels(layer, true).find((c) => c.field === 'brightness.0')).toMatchObject({
+  const offered = channels(layer)
+  expect(offered.find((c) => c.field === 'brightness.0')).toMatchObject({
     base: 1.4,
     min: 0,
     step: 0.01,
   })
-  expect(old.filter((c) => c.effect === 18).map((c) => c.field)).toEqual([
+  expect(offered.filter((c) => c.effect === 18).map((c) => c.field)).toEqual([
     'ripplescale.0',
     'ripplespeed.0',
     'rippledecay.0',
@@ -274,7 +273,7 @@ it('gates brightness on renderer support and offers active Cursor Ripple values 
 
 it('makes brightness keys relative and links other properties to them', () => {
   const at = (doc: MakerDocument, field: string) =>
-    channels(doc.layers[0], true).find((c) => c.effect === undefined && c.field === field)!
+    channels(doc.layers[0]).find((c) => c.effect === undefined && c.field === field)!
   const lit = { ...scene, layers: [{ ...scene.layers[0], brightness: 1.5 }] } as MakerDocument
   const keyed = editKeys(lit, 17, at(lit, 'brightness.0'), 60, { frame: 60, value: 0.5 })
   const relative = configureAnimation(keyed, 17, at(keyed, 'brightness.0'), {
@@ -289,10 +288,10 @@ it('makes brightness keys relative and links other properties to them', () => {
   expect(at(linked, 'alpha.0').owner.animations?.alpha.parent).toBe('brightness')
 })
 
-it('offers what a text, group or particle layer can animate, and holds back what the renderer cannot', () => {
+it('offers what a text, group or particle layer can animate', () => {
   const place = { name: 'L', visible: true, origin: [50, 50] as [number, number] }
-  const fields = (layer: MakerDocument['layers'][number], can: boolean) => [
-    ...new Set(channels(layer, can).map((channel) => channel.property)),
+  const fields = (layer: MakerDocument['layers'][number]) => [
+    ...new Set(channels(layer).map((channel) => channel.property)),
   ]
   const text = {
     ...place,
@@ -303,12 +302,10 @@ it('offers what a text, group or particle layer can animate, and holds back what
     pointSize: 20,
     color: '1 1 1',
   }
-  expect(fields(text, true)).toEqual(['origin', 'pointsize', 'color', 'scale', 'angles', 'alpha'])
-  expect(fields(text, false)).toEqual(['origin', 'pointsize'])
-  expect(fields({ ...place, id: 1, kind: 'group' }, false)).toEqual(['origin', 'scale', 'angles'])
+  expect(fields(text)).toEqual(['origin', 'pointsize', 'color', 'scale', 'angles', 'alpha'])
+  expect(fields({ ...place, id: 1, kind: 'group' })).toEqual(['origin', 'scale', 'angles'])
   const particle = { ...place, id: 1, kind: 'particle' as const, preset: 'snow-2' }
-  expect(fields(particle, false)).not.toContain('origin')
-  expect(fields(particle, true)).toEqual([
+  expect(fields(particle)).toEqual([
     'origin',
     'scale',
     'angles',
@@ -322,7 +319,7 @@ it('offers what a text, group or particle layer can animate, and holds back what
     'colorn',
   ])
   const placed = { ...scene, layers: [particle] }
-  const origin = channels(particle, true)[0]
+  const origin = channels(particle)[0]
   const path = editKeys(
     placed,
     1,
@@ -331,10 +328,10 @@ it('offers what a text, group or particle layer can animate, and holds back what
     { frame: 60, value: 100 },
     { timing: DEFAULT_TIMING, relative: true },
   )
-  const absolute = configureAnimation(path, 1, channels(path.layers[0], true)[0], {
+  const absolute = configureAnimation(path, 1, channels(path.layers[0])[0], {
     timing: DEFAULT_TIMING,
   })
-  expect(channels(absolute.layers[0], true)[0].keys.map((key) => key.value)).toEqual([50, 150])
+  expect(channels(absolute.layers[0])[0].keys.map((key) => key.value)).toEqual([50, 150])
   const document = { ...scene, layers: [text] }
   const size = channels(text)[2]
   const keyed = editKeys(document, 1, size, 0, { frame: 0, value: 40 })

@@ -52,14 +52,15 @@ jobs:
         with:
           node-version: 26
 
-      # bun's packages, and the Electron download electron-builder makes
+      # bun's packages, Electron, and the engine the app ships with (scripts/engine.mjs)
       - uses: actions/cache@v6
         with:
           path: |
             ~/.bun/install/cache
             ~/.cache/electron
             ~/.cache/electron-builder
-          key: packaging-${{ hashFiles('bun.lock') }}
+            .cache/engine/*.tar.gz
+          key: packaging-${{ hashFiles('bun.lock', 'engine.json') }}
           restore-keys: packaging-
 
       - name: Install dependencies

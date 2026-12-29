@@ -6,6 +6,7 @@ node_modules/
 /dist/
 /out/
 /release/
+/engine/
 /.tanstack/
 /.vitest/
 /.cache/

@@ -10,9 +10,8 @@ import { PlaylistRow } from '@/components/playlist/playlist-row'
 import { FilterBar } from '@/components/filter-bar'
 import { EmptyState } from '@/components/empty-state'
 import { DebugLogDialog } from '@/components/wallpaper/debug-log-dialog'
-import { BackendNotInstalledDialog } from '@/components/wallpaper/backend-not-installed-dialog'
 import { ErrorMessage } from '@/components/error-message'
-import type { Wallpaper, WallpaperKind } from '@wallpaperx/contracts/wallpaper'
+import type { Wallpaper } from '@wallpaperx/contracts/wallpaper'
 
 export const Route = createFileRoute('/playlists/')({
   component: PlaylistsPage,
@@ -32,10 +31,6 @@ function PlaylistsPage() {
   const [debugScreen, setDebugScreen] = useState<string | null>(null)
   const [searchQuery, setSearchQuery] = useState('')
   const [startError, setStartError] = useState<string | null>(null)
-  const [backendDialog, setBackendDialog] = useState<{ open: boolean; kind: WallpaperKind }>({
-    open: false,
-    kind: 'wallpaper-engine',
-  })
   const searchInputRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
@@ -68,9 +63,7 @@ function PlaylistsPage() {
     try {
       const result = await start({ playlistId, screen })
       if (!result.success) {
-        if (result.missingBackend && result.wallpaperKind)
-          setBackendDialog({ open: true, kind: result.wallpaperKind })
-        else setStartError(result.error ?? 'The playlist could not be started')
+        setStartError(result.error ?? 'The playlist could not be started')
         return
       }
 
@@ -181,11 +174,6 @@ function PlaylistsPage() {
           screen={debugScreen}
         />
       )}
-      <BackendNotInstalledDialog
-        open={backendDialog.open}
-        onOpenChange={(open) => setBackendDialog((dialog) => ({ ...dialog, open }))}
-        kind={backendDialog.kind}
-      />
     </div>
   )
 }

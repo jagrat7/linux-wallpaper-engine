@@ -1,6 +1,6 @@
 # 13. Users pick the image renderer, swaybg or awww, from what works on their machine
 
-Status: accepted, 2026-11-30; amended 2026-12-01 after awww 0.12.1 refused `img --no-cache`. Builds on ADRs 0002, 0003, 0009 and 0010. Issues: JAG-73, JAG-265.
+Status: replaced by ADR 0020, 2026-12-29. Accepted, 2026-11-30; amended 2026-12-01 after awww 0.12.1 refused `img --no-cache`. Builds on ADRs 0002, 0003, 0009 and 0010. Issues: JAG-73, JAG-265.
 
 ## Context
 

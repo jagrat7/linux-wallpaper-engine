@@ -76,7 +76,6 @@ interface Shown {
 
 export function channels(
   layer: MakerLayer | null,
-  canAnimateLayers = false,
   { space = false, path, own, canDrawParticles = false }: Shown = {},
 ): Channel[] {
   const result: Channel[] = []
@@ -191,7 +190,7 @@ export function channels(
     return result
   }
   if (space) {
-    const shown = channels(layer, canAnimateLayers, { own, canDrawParticles })
+    const shown = channels(layer, { own, canDrawParticles })
     return [...result, ...shown.filter(onItself)]
   }
   // A layer that covers everything has no place to animate
@@ -201,13 +200,12 @@ export function channels(
   } else if ('bend' in layer && layer.bend)
     add(layer, 'pathdeformprogress', 'Path progress', layer.bend.progress, unit)
   else if (layer.follow) add(layer, 'pathprogress', 'Path progress', layer.follow.progress, unit)
-  else if (layer.kind !== 'particle' || canAnimateLayers)
-    add(layer, 'origin', 'Position', layer.origin, { step: 1 })
+  else add(layer, 'origin', 'Position', layer.origin, { step: 1 })
   if (layer.kind === 'text') {
     add(layer, 'pointsize', 'Size', layer.pointSize, { min: 1, step: 1 })
-    if (canAnimateLayers) add(layer, 'color', 'Color', layer.color, unit)
+    add(layer, 'color', 'Color', layer.color, unit)
   }
-  if (canAnimateLayers && (layer.kind === 'text' || layer.kind === 'solid')) {
+  if (layer.kind === 'text' || layer.kind === 'solid') {
     add(layer, 'scale', 'Scale', layer.scale ?? [1, 1], { min: 0.01, step: 0.01 })
     add(layer, 'angles', 'Rotation (°)', layer.rotation ?? 0, { step: 1 }, 2)
     add(layer, 'alpha', 'Opacity', layer.alpha ?? 1, unit)
@@ -233,8 +231,7 @@ export function channels(
       add(layer, 'angles', 'Rotation (°)', layer.rotation ?? 0, { step: 1 }, 2)
     }
     add(layer, 'alpha', 'Opacity', layer.alpha ?? 1, unit)
-    if (canAnimateLayers)
-      add(layer, 'brightness', 'Brightness', layer.brightness ?? 1, { min: 0, step: 0.01 })
+    add(layer, 'brightness', 'Brightness', layer.brightness ?? 1, { min: 0, step: 0.01 })
   }
   if (layer.kind !== 'text') {
     add(layer, 'color', 'Tint', layer.color ?? '1 1 1', unit)
@@ -373,7 +370,7 @@ export function configureAnimation(
     own: document.effects,
     canDrawParticles: true,
   }
-  const axes = channels(layer, true, shown).filter((axis) => axis.effect === channel.effect)
+  const axes = channels(layer, shown).filter((axis) => axis.effect === channel.effect)
   const parent = settings.parent
   const linking = parent && parent !== channel.owner.animations?.[property]?.parent
   if (linking) {
