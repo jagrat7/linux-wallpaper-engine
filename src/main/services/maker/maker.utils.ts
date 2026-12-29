@@ -310,7 +310,7 @@ export const writeAction = async (
   action: Exclude<MakerAction, { kind: 'preview' }>,
   root: string,
   assetsDir: string,
-  /** Whether linux-wallpaperengine does; see `MakerSnapshot`. */
+  /** Whether Lovely does; see `MakerSnapshot`. */
   canAnimateModels: boolean,
 ): Promise<MakerResult> => {
   if (action.kind === 'create') return createProject(action, root, assetsDir)

@@ -1,4 +1,4 @@
-Usage: linux-wallpaperengine [options] [wallpaper]
+Usage: lovely [options] [wallpaper]
 
   Scene animation features: wraploop, layer-keyframes, animation-events
 

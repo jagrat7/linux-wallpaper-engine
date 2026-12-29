@@ -1,5 +1,5 @@
 // Renders every catalog effect once, alone and with its default settings, on a test picture
-// and records how linux-wallpaperengine handles it. Nothing is applied to a screen: each
+// and records how Lovely handles it. Nothing is applied to a screen: each
 // render is the renderer's headless screenshot mode.
 //
 //   bun dev/maker/sweep.ts [--effects 1 | --particles 1] [--only pulse,snow-1] [--keep <dir>]

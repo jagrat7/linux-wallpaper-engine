@@ -49,7 +49,7 @@ class LoadOutput extends EventEmitter {
 }
 
 /**
- * The one `linux-wallpaperengine --daemon` that draws every screen, told what
+ * The one `lovely --daemon` that draws every screen, told what
  * to show over its socket. It switches a screen without the desktop showing in
  * between, keeps the old wallpaper when the new one cannot load, and changes
  * volume and the like while the wallpaper plays on. Started with the first

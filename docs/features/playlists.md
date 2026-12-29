@@ -2,7 +2,7 @@
 
 Playlists rotate through a set of wallpapers on a timer. Users create them in an editor (name, interval, order, overrides, selected wallpapers), apply them to one display or all of them, edit them, and delete them. Playlists are stored in the app's `library.db` (`playlists`, and `playlist_items` by wallpaper id). On the first launch after the upgrade, the import `steam_playlists` copies the playlists in Steam Wallpaper Engine's `config.json` into it, without changing that file, and records itself in `completed_imports`.
 
-The app runs the rotation itself (docs/adr/0006-playlist-rotation-on-effect-fibers.md): one rotation per screen, saved in `playlist_rotations`, and at every switch tells the one `linux-wallpaperengine --daemon` what to show on that screen (docs/adr/0018-one-engine-for-every-screen.md; a process per item on X11 and in window mode). Nothing passes `--playlist`, and nothing writes Steam's `config.json`.
+The app runs the rotation itself (docs/adr/0006-playlist-rotation-on-effect-fibers.md): one rotation per screen, saved in `playlist_rotations`, and at every switch tells the one `lovely --daemon` what to show on that screen (docs/adr/0018-one-engine-for-every-screen.md; a process per item on X11 and in window mode). Nothing passes `--playlist`, and nothing writes Steam's `config.json`.
 
 ## Sub-features
 
@@ -42,10 +42,10 @@ Preconditions:
 
 ### Rotation, controls and crashes, with a fake backend
 
-This machine may have no `linux-wallpaperengine`, Steam library or second monitor. Build them under a temporary `HOME` and launch with it, so nothing real is touched:
+This machine may have no `lovely`, Steam library or second monitor. Build them under a temporary `HOME` and launch with it, so nothing real is touched:
 
 - `HOME=$TMP/home`, with wallpaper folders under `$HOME/.local/share/Steam/steamapps/workshop/content/431960/<id>/` (`project.json` with a `title`, a `preview.jpg`) and a Steam config at `$HOME/.local/share/Steam/steamapps/common/wallpaper_engine/config.json` holding a playlist of their folders with `"delay": 0.25` (15 s).
-- A fake `linux-wallpaperengine` first on `PATH` that appends its arguments to a log and runs `exec -a "linux-wallpaperengine $*" sleep 100000`, so `--screen-root` patterns find it and pause shows state `T`.
+- A fake `lovely` first on `PATH` that appends its arguments to a log and runs `exec -a "lovely $*" sleep 100000`, so `--screen-root` patterns find it and pause shows state `T`.
 - To test the upgrade, put an `active-wallpapers.json` naming the playlist on a screen in `$LWE_VERIFY_ROOT/<run id>/config/Linux Wallpaper Engine/`, start a fake `--screen-root <screen> --playlist <name>` backend by hand (the old release, killed), then `LWE_RUN_ID=<run id> $LWE launch web`.
 
 Then check:

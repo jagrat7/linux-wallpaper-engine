@@ -5,11 +5,12 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vite-plus
 import type { ScreenItem } from '@wallpaperx/contracts/wallpaper'
 import { bootApp, type TestApp } from '#test/helpers/app'
 import { params, timeout } from '#test/helpers/arbitraries'
-import { liveDaemons, waitFor } from '#test/helpers/fake-commands'
+import { liveDaemons, processAlive, waitFor } from '#test/helpers/fake-commands'
 import { createTestEnv } from '#test/helpers/test-env'
 import { ProviderService } from '../../providers/provider'
 import { SettingsService } from '../../settings'
 import { SupervisorService } from '../../supervisor/supervisor'
+import { daemonSocket } from './wallpaper-engine.utils'
 
 // Wallpaper Engine wallpapers on a Wayland session: one daemon draws every screen,
 // told over its socket. The daemon is the fake one, which keeps what each screen shows.
@@ -202,6 +203,13 @@ describe('a wallpaper that fails', () => {
       expect(screensNow()).toEqual([one, two].toSorted())
     }
   })
+})
+
+it('stops the daemon a crashed run of an earlier release left, under its former name', async () => {
+  const old = env.spawn(`linux-wallpaperengine --daemon --socket ${daemonSocket()} --fps 60`)
+  await show([SCREENS[0]], GOOD[0])
+  expect(processAlive(old)).toBe(false)
+  expect(shown()).toEqual({ [SCREENS[0]]: folderOf(GOOD[0]) })
 })
 
 it('still brings the others back when a wallpaper crashes the daemon as it is put back', async () => {

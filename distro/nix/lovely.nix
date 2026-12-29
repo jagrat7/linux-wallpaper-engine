@@ -1,4 +1,4 @@
-# linux-wallpaperengine from our fork's release (ADR 0017), the same build the app
+# Lovely from our fork's release (ADR 0017), the same build the app
 # downloads on other distributions. The release bundles most of its libraries;
 # autoPatchelfHook points it at Nix's loader and at these for the rest, which the
 # release leaves to the system. The version is the app's `requires.since`, and the
@@ -48,11 +48,11 @@
   zstd,
 }:
 stdenv.mkDerivation (finalAttrs: {
-  pname = "linux-wallpaperengine";
+  pname = "lovely";
   version = "1.5.0";
 
   src = fetchurl {
-    url = "https://github.com/jagrat7/lovely/releases/download/v${finalAttrs.version}/linux-wallpaperengine-${finalAttrs.version}-linux-x86_64.tar.gz";
+    url = "https://github.com/jagrat7/lovely/releases/download/v${finalAttrs.version}/lovely-${finalAttrs.version}-linux-x86_64.tar.gz";
     hash = "sha256-Vav7fflw5SCbLX9hE0BR691ZBS7xc6xFABaUD42fH3U=";
   };
 
@@ -114,10 +114,10 @@ stdenv.mkDerivation (finalAttrs: {
 
   installPhase = ''
     runHook preInstall
-    mkdir -p $out/lib/linux-wallpaperengine $out/bin
-    cp -a . $out/lib/linux-wallpaperengine/
+    mkdir -p $out/lib/lovely $out/bin
+    cp -a . $out/lib/lovely/
     # CEF finds its files next to the program it was started as, through the link
-    ln -s $out/lib/linux-wallpaperengine/linux-wallpaperengine $out/bin/linux-wallpaperengine
+    ln -s $out/lib/lovely/lovely $out/bin/lovely
     runHook postInstall
   '';
 
@@ -127,6 +127,6 @@ stdenv.mkDerivation (finalAttrs: {
     license = lib.licenses.gpl3Only;
     sourceProvenance = [ lib.sourceTypes.binaryNativeCode ];
     platforms = [ "x86_64-linux" ];
-    mainProgram = "linux-wallpaperengine";
+    mainProgram = "lovely";
   };
 })

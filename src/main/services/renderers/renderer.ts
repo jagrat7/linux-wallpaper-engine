@@ -70,7 +70,7 @@ export class RendererService extends Context.Service<
       }
       const wallpaperEngine = new WallpaperEngineRenderer(deps)
       const renderers = {
-        'linux-wallpaperengine': wallpaperEngine,
+        lovely: wallpaperEngine,
         swaybg: new ImageRenderer(deps),
         awww: new AwwwRenderer(deps),
       }

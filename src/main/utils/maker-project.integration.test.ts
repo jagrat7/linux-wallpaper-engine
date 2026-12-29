@@ -43,11 +43,11 @@ const assetsDir = path.join(
 const canRender =
   process.env.LWE_RENDER_TESTS === '1' &&
   existsSync(assetsDir) &&
-  (await hostCommandExists('linux-wallpaperengine'))
+  (await hostCommandExists('lovely'))
 
 // A renderer with the off-screen mode (dev/re/patches/portghost-headless.patch)
 const help = canRender
-  ? await hostExecFileAsync('linux-wallpaperengine', ['--help']).then(
+  ? await hostExecFileAsync('lovely', ['--help']).then(
       ({ stdout }) => stdout,
       () => '',
     )

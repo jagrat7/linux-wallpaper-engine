@@ -106,7 +106,7 @@ pickerTest(
     // Steam's backend, with where it came from
     await rows.getByRole('button', 'Configure Steam Wallpaper Engine').tap()
     await expect(dialog.getByRole('heading', 'Steam Wallpaper Engine')).toBeVisible()
-    await expect(dialog).toContainText('linux-wallpaperengine')
+    await expect(dialog).toContainText('lovely')
     await expect(dialog).toContainText('not from a package')
   },
 )

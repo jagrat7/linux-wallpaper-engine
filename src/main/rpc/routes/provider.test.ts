@@ -20,7 +20,7 @@ import { RendererService } from '../../services/renderers/renderer'
 
 // provider.mutate and the catalog wallpaper.getWallpapers gives, on the real app, on a machine
 // whose PATH holds only fakes: pacman, paru, yay, nix and pkexec are guarded stubs, so nothing
-// is installed and no password is asked. No linux-wallpaperengine is on PATH until the app
+// is installed and no password is asked. No Lovely is on PATH until the app
 // downloads one from the fake GitHub, or a fake installer writes one.
 
 const env = createTestEnv({ noBackend: true, wallpapers: SAMPLE_WALLPAPERS })
@@ -35,7 +35,7 @@ describe('provider.mutate and the catalog', () => {
       // The release the app ships with
       const version = WALLPAPER_ENGINE_BACKEND.requires?.since ?? ''
       const github = await startFakeReleases()
-      github.publish(repo, 'linux-wallpaperengine', { tag: `v${version}` })
+      github.publish(repo, 'lovely', { tag: `v${version}` })
       github.hold()
       const app = await bootApp(env)
       const { inProcessCaller } = await import('#test/helpers/rpc')
@@ -235,7 +235,7 @@ describe('the catalog while the first backend checks of a launch run', () => {
 
 describe('the catalog for the image providers', () => {
   it(
-    'gives Wallhaven, dharmx, bjarneo and local swaybg as their backend, as installed as it is, and Steam linux-wallpaperengine only',
+    'gives Wallhaven, dharmx, bjarneo and local swaybg as their backend, as installed as it is, and Steam Lovely only',
     async () => {
       const app = await bootApp(env)
       const { inProcessCaller } = await import('#test/helpers/rpc')

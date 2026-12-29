@@ -24,17 +24,22 @@ export const PROBE_TIMEOUT_MS = 5000
 // How long a probe that died waits for the rest of its output, which can still be in the pipe
 export const PROBE_DRAIN_MS = 1000
 
-// ── Finding linux-wallpaperengine by command line ──────────────────────────
+// ── Finding Lovely by command line ─────────────────────────────────────────
+
+// The program, wherever it runs from, as itself or behind a Nix wrapper. Under its former name
+// too: a crashed run of an earlier release leaves one drawing on the screens. A folder named
+// `lovely` is not the program
+const PROGRAM = `(^|/)\\.?(${BACKEND}|${WALLPAPER_ENGINE_BACKEND.formerCommand})(-[^ /]*)?`
 
 /** A pattern matching a backend run with `flag value` as a whole argument. */
 export const backendArgPattern = (flag: string, value: string): string =>
-  `linux-wallpaperengine.*${escapeRegExp(flag)} ${escapeRegExp(value)}( |$)`
+  `${PROGRAM}( .*)? ${escapeRegExp(flag)} ${escapeRegExp(value)}( |$)`
 
 // A windowed backend's own flag, right after the executable (and its optional
 // `--window` geometry). A per-screen backend starts with `--screen-root`, so a
 // windowed pattern never matches one running the same wallpaper or playlist.
 const windowedPattern = (flag: string, value: string): string =>
-  `linux-wallpaperengine[^ ]* (--window [^ ]+ )?${escapeRegExp(flag)} ${escapeRegExp(value)}( |$)`
+  `${PROGRAM} (--window [^ ]+ )?${escapeRegExp(flag)} ${escapeRegExp(value)}( |$)`
 
 /**
  * The command-line patterns of a backend drawing on `screen`. A real screen is

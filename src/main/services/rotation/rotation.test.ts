@@ -93,7 +93,7 @@ const quit = async () => {
 /** Leaves what a SIGKILL of the app would: the saved rows, and its backends still running. Answers their pids. */
 const crash = async () => {
   const lines = backends().map(({ args }) =>
-    [args.includes('--image') ? 'swaybg' : 'linux-wallpaperengine', ...args].join(' '),
+    [args.includes('--image') ? 'swaybg' : 'lovely', ...args].join(' '),
   )
   await quit()
   return lines.map((line) => env.spawn(line))
@@ -513,7 +513,7 @@ describe('a playlist', () => {
   })
 
   it('offers to install a missing backend, and does not start later by itself', async () => {
-    const binary = path.join(env.bin.binDir, 'linux-wallpaperengine')
+    const binary = path.join(env.bin.binDir, 'lovely')
     const id = await create([0, 1].map(keyOf))
     fs.renameSync(binary, `${binary}.away`)
     try {
@@ -542,7 +542,7 @@ describe('a playlist', () => {
 
   // Regression: #178 review, a rotation that gave up kept its row through a manual apply
   it('stays ended once a wallpaper is applied over it, after it gave up on a missing backend', async () => {
-    const binary = path.join(env.bin.binDir, 'linux-wallpaperengine')
+    const binary = path.join(env.bin.binDir, 'lovely')
     await playing([0])
     await quit()
     fs.renameSync(binary, `${binary}.away`)
@@ -612,7 +612,7 @@ describe('a playlist', () => {
     await real.app.sql(
       `UPDATE playlist_rotations SET position = 1, phase = 'applying', due_at = NULL`,
     )
-    env.spawn(`linux-wallpaperengine --screen-root ${A} --bg ${folderOf(1)}`)
+    env.spawn(`lovely --screen-root ${A} --bg ${folderOf(1)}`)
     await real.restore()
     await shows({ [A]: 1 })
     expect(await settledRows(waiting)).toMatchObject([{ position: 1, due_at: START + 10 * MINUTE }])
@@ -719,7 +719,7 @@ describe('a playlist', () => {
     await real.app.sql(
       `UPDATE playlist_rotations SET position = 1, phase = 'applying', due_at = NULL`,
     )
-    env.spawn(`linux-wallpaperengine --bg ${folderOf(1)}`)
+    env.spawn(`lovely --bg ${folderOf(1)}`)
     await real.restore()
     await shows({ [WINDOW_SCREEN]: 1 })
 

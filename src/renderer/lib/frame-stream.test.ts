@@ -2,7 +2,7 @@ import fc from 'fast-check'
 import { describe, expect, it } from 'vite-plus/test'
 import { frameSplitter, type StreamFrame } from './frame-stream'
 
-// A frame as linux-wallpaperengine's --frame-stream writes it
+// A frame as Lovely's --frame-stream writes it
 const frameBytes = (
   width: number,
   height: number,
@@ -65,8 +65,6 @@ describe('frameSplitter', () => {
 
   it('refuses bytes that are not a frame stream', () => {
     const push = frameSplitter(() => undefined)
-    expect(() => push(new TextEncoder().encode('Running with: linux-wallpaperengine'))).toThrow(
-      'not a frame',
-    )
+    expect(() => push(new TextEncoder().encode('Running with: lovely'))).toThrow('not a frame')
   })
 })

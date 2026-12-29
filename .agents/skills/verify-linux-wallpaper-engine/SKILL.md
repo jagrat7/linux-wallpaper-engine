@@ -5,7 +5,7 @@ description: Launch and drive the Linux Wallpaper Engine Electron app (React UI 
 
 # Verify Linux Wallpaper Engine
 
-The app is an Electron app: `src/main` (backend services and Effect RPC handlers), `src/renderer` (React, TanStack hash router), `src/preload`. The surface you drive is the renderer UI. Electron main runs the real backend, so it reads your real Steam library and spawns real `linux-wallpaperengine` processes.
+The app is an Electron app: `src/main` (backend services and Effect RPC handlers), `src/renderer` (React, TanStack hash router), `src/preload`. The surface you drive is the renderer UI. Electron main runs the real backend, so it reads your real Steam library and spawns real `lovely` processes.
 
 Use `dev/verify/lwe` (call it `$LWE` below) to launch, health-check, and clean up the verification instance. It wraps the repo's own dev command (`node scripts/app.mjs dev` with `DEV_TARGET`, which is what `bun dev` / `bun run dev:desktop` run) and drives the UI over CDP with `playwright-core`.
 
@@ -30,8 +30,8 @@ Both targets render the same renderer code and call the same Effect RPC group (A
 
 - **Isolated:** the electron-store files `settings.json`, `active-wallpapers.json` and `wallpaper-overrides.json` (read once by the import, then left alone), and the SQLite file `library.db` that holds the library, overrides, compatibility, playlists and what each screen shows (`screen_state`). Launch sets `XDG_CONFIG_HOME=$RUN/config`, so the store lives in `$RUN/config/Linux Wallpaper Engine/` and the user's `~/.config/Linux Wallpaper Engine/` is never touched. Each run starts from default settings.
 - **Shared, read-only:** the Steam library (`~/.local/share/Steam/...workshop/content/431960`). The Installed grid shows the user's real wallpapers.
-- **Shared, read once: Steam's playlists config.** Playlists live in the run's `library.db`; the first launch imports the ones in Steam's `steamapps/common/wallpaper_engine/config.json` without changing it, and nothing writes it after that: playlists rotate in the app (ADR 0006), one `--bg` backend per item, never `--playlist`. Launch copies it to `$RUN/artifacts/steam-config.before.json`, and `$LWE steam-config diff` should print `unchanged since launch`. Only create playlists named `lwe-verify-<something>`. To apply one without real backends on real screens, launch with `HOME` pointing at a temporary folder holding a fake Steam library and a fake `linux-wallpaperengine` first on `PATH` (recipe in `docs/features/playlists.md`).
-- **Shared and system-wide: wallpaper processes.** Applying a wallpaper spawns `linux-wallpaperengine` on the real monitor. It first `pkill`s any backend already on that screen, so it takes over the user's real desktop wallpaper. Two stop paths run `pkill -9 -f linux-wallpaperengine` and **kill every backend on the machine**, including ones the user started: any Stop while Settings → `Window mode` is on, and the tray's `Stop Wallpaper`. Per-screen Stop with window mode off kills only backends on that screen, but that can still be the user's. Read `docs/features/wallpaper-apply.md` before touching Apply, Stop, Pause, Mute or Random.
+- **Shared, read once: Steam's playlists config.** Playlists live in the run's `library.db`; the first launch imports the ones in Steam's `steamapps/common/wallpaper_engine/config.json` without changing it, and nothing writes it after that: playlists rotate in the app (ADR 0006), one `--bg` backend per item, never `--playlist`. Launch copies it to `$RUN/artifacts/steam-config.before.json`, and `$LWE steam-config diff` should print `unchanged since launch`. Only create playlists named `lwe-verify-<something>`. To apply one without real backends on real screens, launch with `HOME` pointing at a temporary folder holding a fake Steam library and a fake `lovely` first on `PATH` (recipe in `docs/features/playlists.md`).
+- **Shared and system-wide: wallpaper processes.** Applying a wallpaper spawns `lovely` on the real monitor. It first `pkill`s any backend already on that screen, so it takes over the user's real desktop wallpaper. Two stop paths run `pkill -9 -f lovely` and **kill every backend on the machine**, including ones the user started: any Stop while Settings → `Window mode` is on, and the tray's `Stop Wallpaper`. Per-screen Stop with window mode off kills only backends on that screen, but that can still be the user's. Read `docs/features/wallpaper-apply.md` before touching Apply, Stop, Pause, Mute or Random.
 - **Ports.** The user's own `bun dev` keeps the default backend port `5180`. Launch picks the next free one and passes it as `DEV_BACKEND_PORT`, and Vite and CDP ports are picked automatically too, so a web run works beside the user's instance. Never drive an instance this run didn't start.
 - The user may have their own instance running from the repo, an Electron process whose cwd is the repo root. Leave it alone; it uses the real config dir.
 
@@ -44,7 +44,7 @@ $LWE launch web         # or: $LWE launch desktop
 
 Ready means launch printed `ready: run=/tmp/lwe-verify/<run-id> target=... app=http://localhost:5173 cdp=http://127.0.0.1:9333`. Launch waits for the `Web preview:` line (web) or `Launched Electron app` (desktop), a CDP page on the app origin, and the bottom bar `Installed` button. A cold start takes about 15–40 s. Launch fails fast and prints `logs/dev.log` if the dev process dies.
 
-Prerequisites: `bun install --frozen-lockfile` already done, `bun` and `node` on PATH, `chromium` or `google-chrome-stable` for `web` (override with `LWE_BROWSER=`), and `xvfb-run` for `desktop`. The `linux-wallpaperengine` binary is only needed to apply wallpapers.
+Prerequisites: `bun install --frozen-lockfile` already done, `bun` and `node` on PATH, `chromium` or `google-chrome-stable` for `web` (override with `LWE_BROWSER=`), and `xvfb-run` for `desktop`. The `lovely` binary is only needed to apply wallpapers.
 
 The current run is the symlink `/tmp/lwe-verify/current`. Set `LWE_RUN=/tmp/lwe-verify/<id>` to address a specific run.
 
@@ -54,7 +54,7 @@ The current run is the symlink `/tmp/lwe-verify/current`. Set `LWE_RUN=/tmp/lwe-
 $LWE doctor
 ```
 
-Doctor is read-only. It checks the dev and browser process groups are alive, the renderer URL answers, CDP has a page on the app origin, the run's backend port is owned by our process group (web), Electron main's `XDG_CONFIG_HOME` is the run's isolated dir, and the renderer has mounted. It also lists `linux-wallpaperengine` processes split into "started by this run" and "existed before launch (never touch)", and prints the git rev the run was built from next to the current HEAD. Run it first, and again whenever anything looks off. If it prints `UNHEALTHY`, run `$LWE cleanup` and relaunch. Don't drive a half-dead instance.
+Doctor is read-only. It checks the dev and browser process groups are alive, the renderer URL answers, CDP has a page on the app origin, the run's backend port is owned by our process group (web), Electron main's `XDG_CONFIG_HOME` is the run's isolated dir, and the renderer has mounted. It also lists `lovely` processes split into "started by this run" and "existed before launch (never touch)", and prints the git rev the run was built from next to the current HEAD. Run it first, and again whenever anything looks off. If it prints `UNHEALTHY`, run `$LWE cleanup` and relaunch. Don't drive a half-dead instance.
 
 Doctor also rejects fatal errors in the run's Electron and Chromium logs. A healthy running instance does not prove a clean shutdown: cleanup must succeed too.
 
@@ -98,7 +98,7 @@ Proof standards:
   - Settings: `$LWE store settings` (the isolated JSON). Screens: `$LWE db "SELECT * FROM screen_state"`. To test restore after an upgrade, put an `active-wallpapers.json` in `$LWE_VERIFY_ROOT/<run id>/config/Linux Wallpaper Engine/` before `LWE_RUN_ID=<run id> $LWE launch`. For a second launch, copy that config folder into a new run folder before `cleanup`, which deletes it, and quit Electron with SIGTERM first: cleanup kills the backends before Electron, which the app reads as crashes and forgets the screens.
   - Library, overrides and compatibility: `$LWE db "SELECT * FROM wallpaper_overrides"`, `$LWE db "SELECT * FROM compatibility"` (the isolated `library.db`, through `sqlite3`).
   - Playlists: `$LWE db "SELECT * FROM playlists"` and `playlist_items`; a rotating screen's row in `playlist_rotations` (`position`, `phase`, `due_at`, `remaining_ms`); `$LWE steam-config diff` stays unchanged.
-  - Wallpaper processes: `$LWE backends`, or `pgrep -af linux-wallpaperengine` for the exact argv (`--screen-root`, `--bg <id>`, `--window`, `--silent`).
+  - Wallpaper processes: `$LWE backends`, or `pgrep -af lovely` for the exact argv (`--screen-root`, `--bg <id>`, `--window`, `--silent`).
 - Prove persistence with a second view: `$LWE drive reload` or navigate away and back, then re-read the value.
 - `logs/dev.log` has main-process output. Copy relevant lines into the artifact folder if they are part of the proof.
 - No mocks. The only isolation is the config dir. Workshop needs network and a running, logged-in Steam. If it's unavailable, report the path as unverified rather than proving it some other way.
@@ -110,7 +110,7 @@ Proof standards:
 $LWE cleanup
 ```
 
-Cleanup kills `linux-wallpaperengine` processes this run spawned: children of our Electron, plus pids recorded during the run. It never touches backends listed as pre-existing. It first sends TERM to the Electron main process and the headless Chromium parent individually, allowing each parent to stop its own helpers. Only after those parents stop does it terminate remaining processes in this run's groups. Never terminate the whole group first: killing Chromium's GPU/network helpers alongside its parent can make the parent crash during shutdown.
+Cleanup kills `lovely` processes this run spawned: children of our Electron, plus pids recorded during the run. It never touches backends listed as pre-existing. It first sends TERM to the Electron main process and the headless Chromium parent individually, allowing each parent to stop its own helpers. Only after those parents stop does it terminate remaining processes in this run's groups. Never terminate the whole group first: killing Chromium's GPU/network helpers alongside its parent can make the parent crash during shutdown.
 
 Cleanup deletes `$RUN/config` and `$RUN/chrome`, removes the `current` symlink, and preserves `$RUN/artifacts/` and `$RUN/logs/`, including `logs/cleanup.log`. A forced shutdown, fatal Electron/Chromium log entry, or port still bound makes cleanup return nonzero even though it finishes removing scratch data. Treat that as failed verification; don't report the run as passing. Successful cleanup prints `shutdown verified: no fatal errors or forced termination`. Never kill by process name: the user's own Electron instance and wallpapers share the names.
 

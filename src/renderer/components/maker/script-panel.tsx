@@ -259,7 +259,7 @@ export function ScriptPanel({
           {undeclared && (
             <p className="text-muted-foreground text-xs">
               {live.showing && test && !live.starting
-                ? 'No script settings reported. They need a newer linux-wallpaperengine.'
+                ? 'No script settings reported. They need a newer Lovely.'
                 : 'Test scripts to load this script’s settings.'}
             </p>
           )}
@@ -280,7 +280,7 @@ export function ScriptPanel({
             {!live.error && !logs.length && Object.keys(errors).length === 0 && (
               <p className="text-muted-foreground">
                 {!canTest
-                  ? 'Testing needs the app window and linux-wallpaperengine 1.4.0 or later.'
+                  ? 'Testing needs the app window and Lovely 1.4.0 or later.'
                   : !test
                     ? 'Test scripts to see errors and console.log output here.'
                     : live.starting

@@ -15,7 +15,7 @@ import { RendererService } from '../renderer'
 
 // Still images on screen (ADR 0010): the supervisor with both renderers, the
 // Wallpaper Engine one and swaybg, one process per screen. The fake swaybg records
-// its argv as the fake `linux-wallpaperengine` does, so `env.liveBackends()` lists
+// its argv as the fake `lovely` does, so `env.liveBackends()` lists
 // both, told apart by their command line. Screens are this run's own
 // (`env.screen`), and decoys this run starts check that nothing else is killed:
 // the compositor's own swaybg on a managed screen, swaybgs on lookalike screens,
@@ -75,7 +75,7 @@ const DECOYS = [
   `swaybg --output ${SCREENS[1]} --image ${PICTURES}/a bb1.jpg --mode fill`,
   // A swaybg on every screen, with no --output
   `swaybg --image ${IMAGE_FILES[0]} --mode fill`,
-  `linux-wallpaperengine --screen-root ${env.screen('DPx1')} --bg ${targetOf(0)}`,
+  `lovely --screen-root ${env.screen('DPx1')} --bg ${targetOf(0)}`,
 ]
 let decoys: { name: string; pid: number }[] = []
 const respawnDecoys = () => {
@@ -120,7 +120,7 @@ const savedRows = (app: TestApp) =>
 // ── The model ──────────────────────────────────────────────────────────────
 
 /**
- * One backend: a `linux-wallpaperengine` may draw several screens; a swaybg always
+ * One backend: a `lovely` may draw several screens; a swaybg always
  * draws one. A paused image keeps its swaybg running: a still image has nothing to stop.
  */
 interface Session {
@@ -373,7 +373,7 @@ class Relaunch implements Command {
         return env.spawn(
           isImage(item)
             ? `swaybg --output ${screen} --image ${targetOf(item)} --mode fit`
-            : `linux-wallpaperengine --screen-root ${screen} --bg ${env.root}/crashed-run`,
+            : `lovely --screen-root ${screen} --bg ${env.root}/crashed-run`,
         )
       })
 
@@ -446,7 +446,7 @@ describe('still images beside Wallpaper Engine projects', () => {
 const swaybgs = () =>
   env.liveBackends().filter(({ commandLine }) => commandLine.startsWith('swaybg '))
 const engines = () =>
-  env.liveBackends().filter(({ commandLine }) => commandLine.startsWith('linux-wallpaperengine '))
+  env.liveBackends().filter(({ commandLine }) => commandLine.startsWith('lovely '))
 const writeSwaybg = (help: string | null) => {
   fs.rmSync(SWAYBG, { force: true })
   if (help !== null) writeFakeSwaybg(env.bin, help)

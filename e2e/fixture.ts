@@ -129,7 +129,7 @@ export const machineTest = (
     ],
   })
 
-/** `test` on a machine with the fake `linux-wallpaperengine` and two monitors. */
+/** `test` on a machine with the fake `lovely` and two monitors. */
 export const test = machineTest()
 
 // ── Steps through the UI ─────────────────────────────────────────────────

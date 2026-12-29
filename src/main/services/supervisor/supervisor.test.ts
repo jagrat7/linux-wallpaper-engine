@@ -28,11 +28,11 @@ const keyOf = (wallpaper: number): WallpaperKey => `steam:${WALLPAPERS[wallpaper
 // run, so a counterexample names the command that killed one
 const DECOYS = [
   // Another backend on a screen whose name the DP.1 pattern matches if `.` is not escaped
-  `linux-wallpaperengine --screen-root ${env.screen('DPx1')} --bg ${folderOf(0)}`,
+  `lovely --screen-root ${env.screen('DPx1')} --bg ${folderOf(0)}`,
   // Another backend on a screen whose name starts with a managed screen's
-  `linux-wallpaperengine --screen-root ${env.screen('HDMI-A-10')} --bg ${folderOf(1)}`,
+  `lovely --screen-root ${env.screen('HDMI-A-10')} --bg ${folderOf(1)}`,
   // A windowed backend of another instance, playing a wallpaper the app shows too
-  `linux-wallpaperengine --bg ${folderOf(2)}`,
+  `lovely --bg ${folderOf(2)}`,
   // A program that names every managed screen but is no backend
   `screen-notes ${SCREENS.map((screen) => `--screen-root ${screen}`).join(' ')}`,
 ]
@@ -345,7 +345,7 @@ class Relaunch implements Command {
     const saved = knownScreens(model)
     const left = saved.filter((_, index) => this.leftovers[index % this.leftovers.length])
     const pids = left.map((screen) =>
-      env.spawn(`linux-wallpaperengine --screen-root ${screen} --bg ${env.root}/crashed-run`),
+      env.spawn(`lovely --screen-root ${screen} --bg ${env.root}/crashed-run`),
     )
 
     await launch(real)

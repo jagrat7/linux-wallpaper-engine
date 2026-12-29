@@ -7,7 +7,7 @@
 #   lwe drive <cmd> [flags]       drive the UI over CDP (see drive.mjs)
 #   lwe store [settings|active-wallpapers|wallpaper-overrides]   print the run's isolated store JSON
 #   lwe db "<sql>"                query the run's isolated library.db with sqlite3
-#   lwe backends                  list linux-wallpaperengine processes (ours vs pre-existing)
+#   lwe backends                  list lovely processes (ours vs pre-existing)
 #   lwe steam-config [path|diff|restore]   the shared Steam config.json that holds playlists
 #   lwe cleanup                   kill what this run started, delete scratch, keep artifacts
 set -euo pipefail
@@ -118,7 +118,7 @@ our_backends() {
     [[ -z "$pid" ]] && continue
     [[ "$(ps -o pgid= -p "$ppid" 2>/dev/null | tr -d ' ')" == "$DEV_PGID" ]] && echo "$pid"
     grep -qx "$pid" "$RUN/backends.ours" 2>/dev/null && echo "$pid"
-  done < <(pgrep -f '^[^ ]*linux-wallpaperengine[^ ]*( |$)' | xargs -r ps -o pid=,ppid= -p) | sort -u
+  done < <(pgrep -f '^([^ ]*/)?lovely( |$)' | xargs -r ps -o pid=,ppid= -p) | sort -u
 }
 
 # Playlists live in Steam's wallpaper_engine/config.json, shared with the user's real app (NOT isolated)
@@ -175,7 +175,7 @@ cmd_launch() {
   [[ -n "$steam_config" ]] && cp "$steam_config" "$run/artifacts/steam-config.before.json"
 
   # Snapshot backend processes that existed before us; never touch these
-  pgrep -af '^[^ ]*linux-wallpaperengine[^ ]*( |$)' > "$run/backends.before" || true
+  pgrep -af '^([^ ]*/)?lovely( |$)' > "$run/backends.before" || true
 
   # setsid puts the dev runner + vite + electron in one process group we own.
   local electron_args=""

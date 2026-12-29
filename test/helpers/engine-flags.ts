@@ -2,7 +2,7 @@ import { DEFAULT_SETTINGS, type AppSettings } from '@wallpaperx/contracts/app'
 import type { WallpaperOverrides } from '@wallpaperx/contracts/wallpaper'
 
 /**
- * The linux-wallpaperengine flags `settings` with `overrides` on top must give,
+ * The Lovely flags `settings` with `overrides` on top must give,
  * written out from the backend's documented flags rather than from the app's code,
  * so a test can check the command line the app builds against it.
  */

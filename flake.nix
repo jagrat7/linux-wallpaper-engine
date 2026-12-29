@@ -32,24 +32,24 @@
         package = pkgs.lib.importJSON ./package.json;
 
         # Our fork's release, which the app needs (ADR 0017). It is built for x86_64
-        # only; elsewhere nixpkgs' upstream build stands in, which the app reads as
-        # needing an update
-        linux-wallpaperengine =
+        # only; elsewhere nixpkgs' upstream build stands in, so the flake still builds, and
+        # the app says Lovely is not installed
+        lovely =
           if system == "x86_64-linux" then
-            pkgs.callPackage ./distro/nix/linux-wallpaperengine.nix { }
+            pkgs.callPackage ./distro/nix/lovely.nix { }
           else
             pkgs.linux-wallpaperengine;
       in
       {
         devShells.default =
           pkgs.callPackage ./distro/nix/shell.nix
-            { inherit package electron linux-wallpaperengine; };
+            { inherit package electron lovely; };
 
         packages.default =
           pkgs.callPackage ./distro/nix/package.nix
-            { inherit src package electron linux-wallpaperengine; };
+            { inherit src package electron lovely; };
 
-        packages.linux-wallpaperengine = linux-wallpaperengine;
+        packages.lovely = lovely;
       }
     );
 }

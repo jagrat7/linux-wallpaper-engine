@@ -31,12 +31,12 @@ export interface TestEnvOptions {
   monitors?: readonly FakeMonitor[]
   /** XDG_CURRENT_DESKTOP, which picks the system theme provider. */
   desktop?: string
-  /** A Wayland session, where one linux-wallpaperengine daemon draws every screen. An X11 one otherwise. */
+  /** A Wayland session, where one Lovely daemon draws every screen. An X11 one otherwise. */
   wayland?: boolean
-  /** Leave out the fake backend, as on a machine without linux-wallpaperengine (PATH holds no real one either). */
+  /** Leave out the fake backend, as on a machine without Lovely (PATH holds no real one either). */
   noBackend?: boolean
   /**
-   * The path of a real linux-wallpaperengine to run in place of the fake one, which
+   * The path of a real Lovely to run in place of the fake one, which
    * still records each argv. For the release's backend tests (docs/testing.md).
    */
   realBackend?: string
@@ -73,7 +73,7 @@ export interface TestEnv {
 }
 
 // System tools the app and the fakes may run. PATH holds only the run's bin
-// folder, with these linked into it, so a real linux-wallpaperengine, package
+// folder, with these linked into it, so a real Lovely, package
 // manager or `sudo` elsewhere on the machine can never be found
 const HOST_TOOLS = [
   'bash',

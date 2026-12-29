@@ -1204,7 +1204,7 @@ export async function renderProject({
   ]
 
   const showPreviewsAgain = headless ? async () => undefined : await keepPreviewsOffScreen()
-  const proc = hostSpawn('linux-wallpaperengine', args, { stdio: ['ignore', 'ignore', 'pipe'] })
+  const proc = hostSpawn('lovely', args, { stdio: ['ignore', 'ignore', 'pipe'] })
   const { exited, detail } = watchRenderer(proc)
   let done = false
   void exited.then(() => (done = true))
@@ -1543,7 +1543,7 @@ export function streamProject({
     ...(live ? ['--properties-file', path.join(projectDir, LIVE_VALUES)] : []),
     projectDir,
   ]
-  const proc = hostSpawn('linux-wallpaperengine', args, {
+  const proc = hostSpawn('lovely', args, {
     stdio: ['ignore', 'ignore', 'pipe', 'pipe'],
     // QuickJS persists localStorage under HOME, separately from scene.json.
     ...(testSession && { env: { ...process.env, HOME: projectDir, LWE_SCRIPT_CONSOLE: '1' } }),
@@ -1680,7 +1680,7 @@ export async function makerPreviewResponse(
   if (!test && !preset) livePreview = live
   const { install, canStream, canEditLive } = await snapshot()
   if (!canStream) {
-    return new Response('This linux-wallpaperengine cannot stream frames', { status: 501, headers })
+    return new Response('This Lovely cannot stream frames', { status: 501, headers })
   }
   const dir = path.join(install?.root ?? '', id)
   const project = install && (await readProject(id, dir).catch(() => null))
