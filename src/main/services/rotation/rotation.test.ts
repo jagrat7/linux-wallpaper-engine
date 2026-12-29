@@ -687,14 +687,15 @@ describe('a playlist', () => {
     expect(await settledRows(waiting)).toMatchObject([{ position: 0, failures: 0 }])
   })
 
-  it('ends after a full cycle of items that cannot start', async () => {
+  it('plays on with the item on the screen when no other can start', async () => {
     await playing([0, 1])
     for (const broken of [0, 1]) fs.writeFileSync(path.join(folderOf(broken), 'backend-exits'), '')
     await real.advance(10 * MINUTE)
     await settledRows(([row]) => row?.failures === 1)
+    await shows({ [A]: 0 })
     await real.advance(2_000)
-    expect(await settledRows((found) => found.length === 0)).toEqual([])
-    // The last one that started plays on
+    // Round again to the one that never stopped
+    expect(await settledRows(waiting)).toMatchObject([{ position: 0, failures: 0 }])
     await shows({ [A]: 0 })
   })
 

@@ -586,7 +586,8 @@ describe('swaybg', () => {
                 ],
                 pauseFailed: [],
               })
-              expect(swaybgs()).toEqual([])
+              // The swaybg that runs already draws on
+              expect(swaybgs()).toHaveLength(1)
               expect(await savedRows(app)).toContainEqual(
                 expect.objectContaining({ screen, wallpaper_id: ITEMS[2].wallpaperId }),
               )
