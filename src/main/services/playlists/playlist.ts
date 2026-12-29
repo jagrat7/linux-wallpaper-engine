@@ -1,12 +1,21 @@
 import { randomUUID } from 'node:crypto'
-import { Cache, Clock, Context, Effect, Exit, Layer } from 'effect'
+import { Cache, Clock, Context, Effect, Exit, Layer, Option } from 'effect'
 import { CACHE_TTL } from '@wallpaperx/contracts/app'
 import { type Playlist, type PlaylistDraft, type PlaylistRef } from '@wallpaperx/contracts/playlist'
+import type { WallpaperKey } from '@wallpaperx/contracts/provider'
 import type { MutationResult } from '@wallpaperx/contracts/wallpaper'
 import { followsTheme } from '@wallpaperx/playlist'
+import { fileExists } from '../../utils/host'
 import { DatabaseService } from '../database/database'
+import { SettingsService } from '../settings'
 import { SystemThemeService } from '../system-theme/system-theme'
-import { findAssetsDir, readSteamLibraries, resolveItems, steamRoots } from './playlist.utils'
+import {
+  findAssetsDir,
+  readSteamLibraries,
+  resolveItems,
+  steamRoots,
+  turnOf,
+} from './playlist.utils'
 import {
   PlaylistRejected,
   allPlaylists,
@@ -15,6 +24,7 @@ import {
   savePlaylist,
   stampStarted,
   themeWallpapers,
+  pathsOnDisk,
   type SavedPlaylist,
 } from './playlist.sql'
 
@@ -22,7 +32,7 @@ import {
  * The user's playlists, saved in the `playlists` and `playlist_items` tables by
  * id, their items as wallpapers or rules (docs/adr/0016-every-playlist-is-smart.md).
  * Each read works out what the items stand for with the desktop's theme and the
- * library as they are then, which is what the rotation service plays. When the
+ * library as they are then, and by day or by night, which is what the rotation service plays. When the
  * database cannot be opened, reads
  * find no playlists and writes fail; each failure is logged.
  */
@@ -79,6 +89,7 @@ export class PlaylistService extends Context.Service<
     Effect.gen(function* () {
       const database = yield* DatabaseService
       const systemTheme = yield* SystemThemeService
+      const settings = yield* SettingsService
 
       // The libraries under each set of roots, by the roots joined with NUL,
       // which no path holds. A lookup that fails is not remembered
@@ -101,18 +112,40 @@ export class PlaylistService extends Context.Service<
           )
         }).pipe(Effect.orDie)
 
-      /** `saved` with what their items stand for now. Asks for the theme only when one of them follows it. */
+      /** Whether any of `ids` can be shown: its files are there. */
+      const anyOnDisk = (ids: readonly WallpaperKey[]) =>
+        Effect.gen(function* () {
+          const paths = yield* database.run(pathsOnDisk([...new Set(ids)]))
+          return Option.isSome(yield* Effect.findFirst(paths, fileExists))
+        })
+
+      /**
+       * `saved` with what their items stand for now, and whose turn it is. Asks for the theme only
+       * when one of them follows it.
+       */
       const resolved = (saved: readonly SavedPlaylist[]) =>
         Effect.gen(function* () {
-          const follows = saved.some(({ items }) => followsTheme(items))
+          const follows = saved.some(followsTheme)
           const theme = follows
             ? yield* systemTheme.getTheme()
             : { scheme: 'dark' as const, name: null }
           const found = follows ? yield* database.run(themeWallpapers) : []
-          return saved.map((playlist): Playlist => ({
-            ...playlist,
-            wallpapers: resolveItems(playlist.items, theme, found),
-          }))
+          return yield* Effect.forEach(saved, (playlist) =>
+            Effect.gen(function* () {
+              const { items, dayNight } = playlist
+              const day = resolveItems(items, theme, found)
+              if (!dayNight) {
+                return { ...playlist, wallpapers: day, half: 'day', resting: [] } satisfies Playlist
+              }
+              const lists = { day, night: resolveItems(dayNight.items, theme, found) }
+              const turn = yield* turnOf(dayNight, theme.scheme, settings.getSetting('city'))
+              const other = turn === 'day' ? 'night' : 'day'
+              // With nothing of its own to show, a list leaves its turn to the other
+              const passes = !(yield* anyOnDisk(lists[turn])) && (yield* anyOnDisk(lists[other]))
+              const [half, rests] = passes ? ([other, turn] as const) : ([turn, other] as const)
+              return { ...playlist, wallpapers: lists[half], half, resting: lists[rests] }
+            }),
+          )
         })
 
       const getPlaylist = (ref: PlaylistRef) =>

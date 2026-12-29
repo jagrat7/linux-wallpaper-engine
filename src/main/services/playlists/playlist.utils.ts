@@ -1,15 +1,18 @@
 import * as fs from 'node:fs/promises'
 import * as path from 'node:path'
 import { glob } from 'glob'
-import { Effect } from 'effect'
+import { Clock, Effect } from 'effect'
 import { STEAM_ROOT_PATHS } from '@wallpaperx/contracts/app'
-import type { PlaylistItem } from '@wallpaperx/contracts/playlist'
+import type { AppSettings } from '@wallpaperx/contracts/app'
+import type { DayNight, PlaylistHalf, PlaylistItem } from '@wallpaperx/contracts/playlist'
 import { matchesTheme } from '@wallpaperx/playlist'
+import { halfAt } from '@wallpaperx/playlist/day-night'
 import type { WallpaperKey } from '@wallpaperx/contracts/provider'
-import type { SystemTheme } from '@wallpaperx/contracts/theme'
+import type { SystemTheme, ThemeScheme } from '@wallpaperx/contracts/theme'
 import { isOfTheme } from '@wallpaperx/wallpaper-key'
 import { toError } from '../../utils/effect'
 import { fileExists } from '../../utils/host'
+import { sunPlace } from '../../utils/timezone'
 
 // Steam installed as a Snap keeps its root in the Snap's home
 const SNAP_STEAM_ROOTS = '.local/share/Steam'
@@ -86,3 +89,15 @@ export const resolveItems = (
     return found
   })
 }
+
+/** The list of a split playlist whose turn it is, by the desktop's theme or by the clock. */
+export const turnOf = (
+  dayNight: DayNight,
+  scheme: ThemeScheme,
+  city: AppSettings['city'],
+): Effect.Effect<PlaylistHalf> =>
+  dayNight.source === 'theme'
+    ? Effect.succeed(scheme === 'dark' ? 'night' : 'day')
+    : Effect.zipWith(sunPlace(dayNight, city), Clock.currentTimeMillis, (place, now) =>
+        halfAt(dayNight, place, now),
+      )

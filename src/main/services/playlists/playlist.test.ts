@@ -2,6 +2,7 @@ import * as fs from 'node:fs'
 import fc from 'fast-check'
 import { afterAll, beforeAll, describe, expect, it } from 'vite-plus/test'
 import type {
+  DayNight,
   PlaylistDraft,
   PlaylistItem,
   PlaylistSettings,
@@ -94,6 +95,17 @@ const itemOf = (keys: fc.Arbitrary<WallpaperKey>): fc.Arbitrary<PlaylistItem> =>
       fc.option(anyWhen, { nil: undefined }),
     )
     .map(([item, when]) => (when ? { ...item, when } : item))
+const minuteOfDay = fc.integer({ min: 0, max: 1439 })
+const anyDayNight = (keys: fc.Arbitrary<WallpaperKey>): fc.Arbitrary<DayNight> =>
+  fc.record(
+    {
+      source: fc.constantFrom('times', 'sun', 'theme'),
+      sunrise: minuteOfDay,
+      sunset: minuteOfDay,
+      items: fc.array(itemOf(keys), { maxLength: 4 }),
+    },
+    { requiredKeys: ['source', 'sunrise', 'sunset', 'items'] },
+  )
 const playlistDraft = (keys: fc.Arbitrary<WallpaperKey>): fc.Arbitrary<PlaylistDraft> =>
   fc.record(
     {
@@ -101,6 +113,7 @@ const playlistDraft = (keys: fc.Arbitrary<WallpaperKey>): fc.Arbitrary<PlaylistD
       items: fc.array(itemOf(keys), { maxLength: 6 }),
       settings,
       startWhen: anyWhen,
+      dayNight: anyDayNight(keys),
     },
     { requiredKeys: ['name', 'items', 'settings'] },
   )
@@ -131,19 +144,22 @@ const refusal = (model: Model, id: string | null, next: PlaylistDraft) => {
   if ([...model].some(([other, saved]) => other !== id && saved.name === next.name)) {
     return 'A playlist with this name already exists'
   }
-  const unknown = next.items.some((item) => item.kind === 'wallpaper' && item.id === UNKNOWN)
+  const unknown = [...next.items, ...(next.dayNight?.items ?? [])].some(
+    (item) => item.kind === 'wallpaper' && item.id === UNKNOWN,
+  )
   return unknown ? `Wallpaper not in the library: ${UNKNOWN}` : null
 }
 
 const checkPlaylists = async (model: Model, real: Real) => {
   const saved = await real.app.run(real.service.getPlaylists)
   expect(
-    saved.map(({ id, name, items, settings: s, startWhen }) => ({
+    saved.map(({ id, name, items, settings: s, startWhen, dayNight }) => ({
       id,
       name,
       items,
       settings: s,
       ...(startWhen && { startWhen }),
+      ...(dayNight && { dayNight }),
     })),
   ).toEqual(
     [...model]

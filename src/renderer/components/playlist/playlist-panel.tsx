@@ -1,5 +1,5 @@
 import { useAtomValue } from '@effect/atom-react'
-import { ChevronDown, Shuffle } from 'lucide-react'
+import { ChevronDown, Shuffle, SunMoon } from 'lucide-react'
 import { ErrorMessage } from '@/components/error-message'
 import { Button } from '@/components/ui/button'
 import { FieldError } from '@/components/ui/field'
@@ -15,7 +15,7 @@ import {
 import type { PlaylistEditorReturn } from '@/hooks/use-playlist-editor'
 import { dataOf, rpcQuery } from '@/lib/rpc'
 import { cn, findOptionValue } from '@/lib/utils'
-import { PLAYLIST_TIME_UNIT_OPTIONS } from '@wallpaperx/contracts/playlist'
+import { PLAYLIST_TIME_UNIT_OPTIONS, type PlaylistItem } from '@wallpaperx/contracts/playlist'
 import type { WallpaperKey } from '@wallpaperx/contracts/provider'
 import {
   ENGINE_OVERRIDE_FIELDS,
@@ -24,6 +24,9 @@ import {
 } from '@wallpaperx/contracts/wallpaper'
 import { engineFieldDefault } from '../wallpaper/details-card/property-settings/global-prop-variants'
 import { GlobalProperties } from '../wallpaper/details-card/property-settings/global-properties'
+import { DayNightLists } from './day-night-lists'
+import { DayNightTimes } from './day-night-times'
+import { plainField } from './plain-field'
 import { PlaylistOrder, type DesktopTheme } from './playlist-order'
 import { WhenMenu, whenLabel } from './when-menu'
 
@@ -37,10 +40,6 @@ interface PlaylistPanelProps {
   setPickError: (message: string | null) => void
 }
 
-/** Reads as text on the page until it is pointed at or being typed in. */
-const plainField =
-  'hover:border-input focus-visible:border-ring border-transparent bg-transparent shadow-none dark:bg-transparent'
-
 /** A playlist being edited: its name and settings, and its wallpapers in play order. */
 export function PlaylistPanel({
   editor,
@@ -50,11 +49,14 @@ export function PlaylistPanel({
   pickError,
   setPickError,
 }: PlaylistPanelProps) {
-  const { form, items, selectedSet, serverError } = editor
+  const { form, items, lists, split, listError, serverError } = editor
   const settings = useAtomValue(rpcQuery('settings.get'), dataOf)
 
   // The desktop theme's item stands for all of its wallpapers
-  const count = selectedSet.has('theme') ? items.length - 1 + theme.wallpapers.length : items.length
+  const count = (list: readonly PlaylistItem[]) =>
+    list.length + (list.some(({ kind }) => kind === 'theme') ? theme.wallpapers.length - 1 : 0)
+  const counts = lists.map(count)
+  const total = counts.reduce((sum, one) => sum + one, 0)
 
   return (
     <section
@@ -106,9 +108,9 @@ export function PlaylistPanel({
               field.state.meta.errors.length > 0 && 'text-destructive',
             )}
           >
-            {items.length === 0
+            {lists.flat().length === 0
               ? 'Select wallpapers to add to your playlist'
-              : `${count} wallpaper${count === 1 ? '' : 's'}`}
+              : `${total} wallpaper${total === 1 ? '' : 's'}`}
           </p>
         )}
       </form.Field>
@@ -260,7 +262,30 @@ export function PlaylistPanel({
             )
           }}
         </form.Field>
+
+        <form.Field name="split">
+          {(field) => (
+            <Button
+              size="sm"
+              variant="ghost"
+              title="Two lists that take turns"
+              aria-pressed={field.state.value}
+              onClick={() => field.handleChange(!field.state.value)}
+              className="aria-pressed:bg-accent aria-pressed:text-accent-foreground dark:aria-pressed:bg-accent"
+            >
+              <SunMoon />
+              Day and night
+            </Button>
+          )}
+        </form.Field>
       </div>
+      {split && (
+        <>
+          <DayNightTimes form={form} />
+          <DayNightLists editor={editor} counts={counts} />
+          {listError && <FieldError className="mt-2">{listError}</FieldError>}
+        </>
+      )}
 
       <ErrorMessage
         message={pickError}

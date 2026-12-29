@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { ImageOff, MoreVertical, Pencil, SkipBack, SkipForward, Trash2 } from 'lucide-react'
+import { ImageOff, Moon, MoreVertical, Pencil, SkipBack, SkipForward, Trash2 } from 'lucide-react'
 import { EmptyState } from '@/components/empty-state'
 import { Button } from '@/components/ui/button'
 import {
@@ -20,7 +20,7 @@ import { ApplyButton } from '@/components/wallpaper/apply-button'
 import { StillThumbnail } from '@/components/wallpaper/still-thumbnail'
 import { mediaUrl } from '@/lib/platform'
 import { cn } from '@/lib/utils'
-import type { ActivePlaylist, Playlist } from '@wallpaperx/contracts/playlist'
+import type { ActivePlaylist, Playlist, PlaylistHalf } from '@wallpaperx/contracts/playlist'
 import type { Wallpaper } from '@wallpaperx/contracts/wallpaper'
 import { wallpaperKey } from '@wallpaperx/wallpaper-key'
 import { PlaylistBlend } from './playlist-blend'
@@ -28,8 +28,8 @@ import { PlaylistFacts } from './playlist-facts'
 
 interface PlaylistRowProps {
   playlist: Playlist
-  /** The playlist's installed wallpapers that play with the desktop's theme, in play order. */
-  wallpapers: Wallpaper[]
+  /** The installed wallpapers it plays with the desktop's theme, in play order, the day's before the night's. */
+  wallpapers: { wallpaper: Wallpaper; half: PlaylistHalf }[]
   isApplying: boolean
   /** Where this playlist rotates, and what each screen shows. */
   playing: ActivePlaylist[]
@@ -77,13 +77,15 @@ export function PlaylistRow({
   const [carousel, setCarousel] = useState<CarouselApi>()
   useWheelScroll(carousel)
   // The item each rotating screen shows, and whether it is paused
-  const shown = new Map(playing.map((entry) => [entry.wallpaperId, entry.paused]))
+  const shown = new Map(
+    playing.map(({ half = 'day', wallpaperId, paused }) => [`${half} ${wallpaperId}`, paused]),
+  )
 
   return (
     <div className="group flex h-46 gap-1 select-none">
       {/* White on black in every theme: the blend behind it is always dark */}
       <div className="relative flex w-46 shrink-0 flex-col overflow-hidden bg-black px-3.5 pt-2.5 pb-3 text-white">
-        <PlaylistBlend thumbnails={wallpapers.map((wallpaper) => wallpaper.thumbnail)} />
+        <PlaylistBlend thumbnails={wallpapers.map(({ wallpaper }) => wallpaper.thumbnail)} />
         <div className="relative">
           <h3
             dir="auto"
@@ -92,7 +94,7 @@ export function PlaylistRow({
           >
             {playlist.name}
           </h3>
-          <PlaylistFacts {...playlist} />
+          <PlaylistFacts playlist={playlist} />
         </div>
 
         <div
@@ -158,8 +160,8 @@ export function PlaylistRow({
           className="min-w-0 flex-1"
         >
           <CarouselContent className="ml-0 gap-1">
-            {wallpapers.map((wallpaper, index) => {
-              const paused = shown.get(wallpaperKey(wallpaper.provider, wallpaper.id))
+            {wallpapers.map(({ wallpaper, half }, index) => {
+              const paused = shown.get(`${half} ${wallpaperKey(wallpaper.provider, wallpaper.id)}`)
               return (
                 <CarouselItem
                   key={`${index}:${wallpaper.path}`}
@@ -178,6 +180,14 @@ export function PlaylistRow({
                     label={wallpaper.title}
                     containerClassName="bg-muted/60 size-46"
                   />
+                  {half === 'night' && (
+                    <span
+                      title="Plays at night"
+                      className="bg-background/80 text-foreground absolute top-2 right-2 p-1"
+                    >
+                      <Moon aria-label="Night" className="size-3.5" />
+                    </span>
+                  )}
                 </CarouselItem>
               )
             })}
@@ -191,7 +201,9 @@ export function PlaylistRow({
           className="flex-1 py-0"
           icon={ImageOff}
           title={
-            playlist.items.length > 0 && playlist.wallpapers.length === 0
+            playlist.items.length > 0 &&
+            playlist.wallpapers.length === 0 &&
+            playlist.resting.length === 0
               ? 'Nothing plays with your current theme'
               : 'No wallpapers found'
           }

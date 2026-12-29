@@ -1,12 +1,18 @@
 import fc from 'fast-check'
 import { describe, expect, it } from 'vite-plus/test'
-import { PLAYLIST_TIME_UNIT_VALUES, type PlaylistSettings } from '@wallpaperx/contracts/playlist'
+import {
+  DEFAULT_DAY_NIGHT,
+  DEFAULT_PLAYLIST_SETTINGS,
+  PLAYLIST_TIME_UNIT_VALUES,
+  type PlaylistSettings,
+} from '@wallpaperx/contracts/playlist'
 import type { WallpaperKey } from '@wallpaperx/contracts/provider'
 import { params } from '#test/helpers/arbitraries'
 import {
   MIN_DELAY_MS,
   delayMs,
   isOrderOf,
+  moveOn,
   planRecovery,
   playOrder,
   reorder,
@@ -14,6 +20,7 @@ import {
   skip,
   step,
   stepPosition,
+  takeUp,
 } from './rotation.utils'
 
 const keys = (...ids: string[]) => ids.map((id) => `steam:${id}` as WallpaperKey)
@@ -229,5 +236,78 @@ describe('planRecovery', () => {
     })
     expect(planRecovery({ phase: 'waiting', dueAt: 100 }, 100)).toEqual({ kind: 'switch-now' })
     expect(planRecovery({ phase: 'waiting', dueAt: 50 }, 100)).toEqual({ kind: 'switch-now' })
+  })
+})
+
+describe('a day and night playlist', () => {
+  const settings = DEFAULT_PLAYLIST_SETTINGS
+  const [day, night] = [keys('a', 'b'), keys('x', 'y', 'z')]
+  const byDay = {
+    settings,
+    dayNight: DEFAULT_DAY_NIGHT,
+    half: 'day',
+    wallpapers: day,
+    resting: night,
+  } as const
+  const byNight = { ...byDay, half: 'night', wallpapers: night, resting: day } as const
+  const morning = { sequence: day, position: 0, half: 'day' as const, parked: null }
+  const waiting = {
+    screen: 'DP-1',
+    playlistId: 'a',
+    revision: 1,
+    phase: 'waiting',
+    dueAt: 50,
+    remainingMs: null,
+    failures: 0,
+  } as const
+
+  it('starts the other list from the top, and later goes on after what it showed last', () => {
+    const evening = moveOn(morning, byNight)
+    expect(evening).toEqual({
+      sequence: night,
+      position: 0,
+      half: 'night',
+      parked: { sequence: day, position: 0 },
+    })
+    const next = moveOn(evening, byDay)
+    expect(next).toMatchObject({ half: 'day', sequence: day, position: 1 })
+    expect(moveOn(next, byNight)).toMatchObject({ half: 'night', position: 1 })
+  })
+
+  it('steps along the list that plays, both ways', () => {
+    expect(moveOn(morning, byDay, -1)).toEqual({ ...morning, position: 1 })
+  })
+
+  it('goes on in a list that was edited while the other played', () => {
+    const evening = moveOn(morning, byNight)
+    const added = { ...byDay, wallpapers: keys('c', 'a', 'b') }
+    expect(moveOn(evening, added)).toMatchObject({ sequence: keys('c', 'a', 'b'), position: 2 })
+    // The one it showed last is gone: it starts with what took its place
+    const removed = { ...byDay, wallpapers: keys('b') }
+    expect(moveOn(evening, removed)).toMatchObject({ sequence: keys('b'), position: 0 })
+  })
+
+  it('moves over when it is the other list’s turn, but not while paused', () => {
+    const evening = { ...waiting, ...moveOn(morning, byNight) }
+    expect(takeUp(evening, byDay, 0)).toMatchObject({ half: 'day', position: 1, phase: 'applying' })
+    const paused = { ...evening, phase: 'paused', dueAt: null, remainingMs: 40 } as const
+    expect(takeUp(paused, byDay, 0)).toEqual(paused)
+  })
+
+  it('keeps the wallpaper showing when the split goes and the playlist still has it', () => {
+    const { dayNight: _gone, ...split } = byDay
+    const evening = { ...waiting, ...moveOn(morning, byNight) }
+    const plain = { ...split, wallpapers: keys('a', 'x'), resting: [] }
+    expect(takeUp(evening, plain, 0)).toMatchObject({
+      half: 'day',
+      parked: null,
+      position: 1,
+      phase: 'waiting',
+    })
+    expect(takeUp(evening, { ...plain, wallpapers: day }, 0)).toMatchObject({
+      half: 'day',
+      position: 0,
+      phase: 'applying',
+    })
   })
 })

@@ -25,6 +25,12 @@ const stepAtom = rpcMutation('playlist.step')
 const NO_PLAYLISTS: Playlist[] = []
 const NO_WALLPAPERS: Wallpaper[] = []
 
+/** What `playlist` plays by day, then by night. */
+const listsOf = ({ half, wallpapers, resting }: Playlist) => [
+  { half: 'day' as const, ids: half === 'day' ? wallpapers : resting },
+  { half: 'night' as const, ids: half === 'night' ? wallpapers : resting },
+]
+
 function PlaylistsPage() {
   const navigate = useNavigate()
   const [applyingPlaylist, setApplyingPlaylist] = useState<string | null>(null)
@@ -152,7 +158,12 @@ function PlaylistsPage() {
               <PlaylistRow
                 key={playlist.id}
                 playlist={playlist}
-                wallpapers={playlist.wallpapers.flatMap((id) => installed.get(id) ?? [])}
+                wallpapers={listsOf(playlist).flatMap(({ half, ids }) =>
+                  ids.flatMap((id) => {
+                    const wallpaper = installed.get(id)
+                    return wallpaper ? [{ wallpaper, half }] : []
+                  }),
+                )}
                 isApplying={applyingPlaylist === playlist.id}
                 playing={playing}
                 onApply={(screen) => handleApply(playlist.id, screen)}

@@ -5,11 +5,14 @@ import {
   type PlaylistWhen,
   type Rotation,
 } from '@wallpaperx/contracts/playlist'
+import type { AppSettings } from '@wallpaperx/contracts/app'
 import type { WallpaperKey } from '@wallpaperx/contracts/provider'
 import type { Placement, ShowResult } from '@wallpaperx/contracts/supervisor'
 import type { SystemTheme } from '@wallpaperx/contracts/theme'
 import { matchesTheme } from '@wallpaperx/playlist'
+import { nextChange } from '@wallpaperx/playlist/day-night'
 import { Clock, Effect } from 'effect'
+import { sunPlace } from '../../utils/timezone'
 import type {
   Outcome,
   Recovery,
@@ -24,6 +27,7 @@ type RandomIndex = (maxExclusive: number) => number
 // ── Time ───────────────────────────────────────────────────────────────────
 
 const MS_PER_MINUTE = 60_000
+export const DAY_MS = 24 * 60 * MS_PER_MINUTE
 
 /** The shortest interval a rotation waits, as the editor allows. */
 export const MIN_DELAY_MS = 1_000
@@ -206,18 +210,79 @@ export const startOver = (state: RotationState, settings: PlaylistSettings): Rot
     ? { ...state, ...APPLYING, phase: 'paused', remainingMs: delayMs(settings) }
     : { ...state, ...APPLYING }
 
+// ── Day and night ──────────────────────────────────────────────────────────
+
+type Place = Pick<RotationState, 'sequence' | 'position' | 'half' | 'parked'>
+type Plays = Pick<Playlist, 'wallpapers' | 'half' | 'settings'>
+
+/**
+ * Where `row` goes from here: one step along the list it is on, or over to the one whose turn it
+ * is now. That one goes on with what follows the last it showed, or with what took its place, so
+ * a list seen a few hours a day still gets to its end; the first time, it starts from the top.
+ */
+export const moveOn = (
+  { sequence, position, half, parked }: Place,
+  { wallpapers, half: turn, settings: { order } }: Plays,
+  by: 1 | -1 = 1,
+  randomIndex: RandomIndex = randomInt,
+): Place => {
+  if (turn === half) {
+    return { half, parked, ...step({ sequence, position }, by, order, randomIndex) }
+  }
+  const over = { half: turn, parked: { sequence, position } }
+  if (!parked) {
+    return { ...over, sequence: playOrder(wallpapers, order, undefined, randomIndex), position: 0 }
+  }
+  const { kept, ...place } = reorder(parked, wallpapers, order, randomIndex)
+  return { ...over, ...(kept ? step(place, 1, order, randomIndex) : place) }
+}
+
+/** Whether `playlist` has no items at all, by day or by night. */
+export const hasNoItems = ({ items, dayNight }: Playlist): boolean =>
+  items.length === 0 && !dayNight?.items.length
+
+/** What `playlist` plays on the list `row` is on, whichever's turn it is. */
+export const listOf = (
+  { half }: Pick<RotationState, 'half'>,
+  playlist: Pick<Playlist, 'wallpapers' | 'half' | 'resting'>,
+): readonly WallpaperKey[] => (half === playlist.half ? playlist.wallpapers : playlist.resting)
+
+/** When the lists of `playlist` next change over by the clock after `from`; null when they do not. */
+export const nextTurn = (
+  { dayNight }: Pick<Playlist, 'dayNight'>,
+  from: number,
+  city: AppSettings['city'],
+): Effect.Effect<number | null> =>
+  dayNight && dayNight.source !== 'theme'
+    ? Effect.map(sunPlace(dayNight, city), (place) => nextChange(dayNight, place, from))
+    : Effect.succeed(null)
+
 /**
  * `state` with `playlist` as it plays at `now`: on the item it shows, with the
  * time left but never more than an interval, or about to show the one that
- * replaces it.
+ * replaces it. When it is the other list's turn it moves over to that, unless it is
+ * paused, as then it stays on its item until it is resumed. A playlist no longer split
+ * keeps the item shown if it still has it.
  */
 export const takeUp = (
   state: RotationState,
-  { wallpapers, settings }: Pick<Playlist, 'wallpapers' | 'settings'>,
+  playlist: Pick<Playlist, 'wallpapers' | 'settings' | 'half' | 'resting' | 'dayNight'>,
   now: number,
 ): RotationState => {
-  const { sequence, position, kept } = reorder(state, wallpapers, settings.order)
-  const placed = { ...state, sequence, position }
+  const { settings, dayNight } = playlist
+  const turned = dayNight !== undefined && state.half !== playlist.half
+  if (turned && state.phase !== 'paused') {
+    return startOver({ ...state, ...moveOn(state, playlist) }, settings)
+  }
+  const list = turned ? playlist.resting : playlist.wallpapers
+  if (list.length === 0) return state
+  const { sequence, position, kept } = reorder(state, list, settings.order)
+  const placed = {
+    ...state,
+    sequence,
+    position,
+    ...(!dayNight && { half: playlist.half, parked: null }),
+  }
   if (!kept || state.phase === 'applying') return startOver(placed, settings)
   const delay = delayMs(settings)
   return {
@@ -305,10 +370,22 @@ export const outcomeOf = (shown: ShowResult, screen: string): Outcome => {
   }
 }
 
-/** Rotation `state` as the app shows it. */
-export const toRotation = (state: RotationState): Rotation => ({
-  screen: state.screen,
-  playlistId: state.playlistId,
-  wallpaperId: state.sequence[state.position],
-  paused: state.phase === 'paused',
-})
+/**
+ * Rotation `state` as the app shows it. While nothing of its list can be shown the screen keeps
+ * `shown`, an item of the other list, which is what it names then.
+ */
+export const toRotation = (state: RotationState, shown?: Placement['item']): Rotation => {
+  const keeps =
+    state.phase === 'waiting' &&
+    shown?.playlistId === state.playlistId &&
+    !state.sequence.includes(shown.wallpaperId) &&
+    state.parked?.sequence.includes(shown.wallpaperId)
+  return {
+    screen: state.screen,
+    playlistId: state.playlistId,
+    paused: state.phase === 'paused',
+    ...(keeps
+      ? { wallpaperId: shown.wallpaperId, half: state.half === 'day' ? 'night' : 'day' }
+      : { wallpaperId: state.sequence[state.position], half: state.half }),
+  }
+}

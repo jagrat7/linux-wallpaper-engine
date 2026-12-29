@@ -90,6 +90,10 @@ _Avoid_: Hook, schedule, theme mapping
 A playlist running on one screen: the item it shows, when it switches next, and whether it is paused. The app runs it, not the backend.
 _Avoid_: Playlist session, playlist process, runner
 
+**Half**:
+One of the two lists of a day and night playlist, `day` or `night`. A rotation plays one and keeps its place in the other.
+_Avoid_: Group, sub-playlist
+
 **Screen**:
 One monitor a wallpaper is shown on, named by its output, such as `DP-1`.
 _Avoid_: Display, monitor (in code and docs)

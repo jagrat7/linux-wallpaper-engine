@@ -595,6 +595,7 @@ const expectedTables = (files: LegacyFiles) => {
         update_on_pause: settings.updateonpause ? 1 : 0,
         video_sequence: settings.videosequence ? 1 : 0,
         start_when: null,
+        day_night: null,
         overrides:
           playlist.settings?.overrides === undefined
             ? null
@@ -657,6 +658,7 @@ const expectedTables = (files: LegacyFiles) => {
           kind: 'wallpaper',
           wallpaper_id: key,
           plays_when: null,
+          night: 0,
         })),
       )
       .toSorted((a, b) =>
@@ -812,6 +814,7 @@ describe('the database file', () => {
         kind: 'wallpaper',
         wallpaper_id,
         plays_when: null,
+        night: 0,
       })),
     )
     // Deleting the playlist still takes its items along

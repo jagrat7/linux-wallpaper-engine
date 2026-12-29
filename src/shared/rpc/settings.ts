@@ -13,6 +13,7 @@ import { COMPATIBILITY_OPTIONS } from '@wallpaperx/contracts/compatibility'
 import { SORT_OPTIONS, SORT_ORDER_OPTIONS } from '@wallpaperx/contracts/sort'
 import { WORKSHOP_SORT_OPTIONS } from '@wallpaperx/contracts/workshop'
 import { WALLPAPER_GRID_DENSITY_OPTIONS } from '@wallpaperx/contracts/grid'
+import { Place } from '@wallpaperx/contracts/playlist'
 import { contract } from './schema'
 
 const values = <V extends string>(options: readonly { value: V }[]) =>
@@ -72,6 +73,7 @@ export const SettingsUpdate = Schema.Struct({
   wallpaperGridDensity: optional(values(WALLPAPER_GRID_DENSITY_OPTIONS)),
   dismissedScanReminder: optional(Schema.Boolean),
   dismissedUpdateVersion: clearable(Schema.String),
+  city: clearable(Schema.Union([Place, Schema.Literal('timezone')])),
 
   // Debug
   debugMode: optional(Schema.Boolean),

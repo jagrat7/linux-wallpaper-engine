@@ -38,6 +38,7 @@ export const appMigrations = (oldFilesFolder: string): Migrations => ({
   '0005_playlist_rotations': playlistRotations,
   '0006_playlist_rules': playlistRules,
   '0007_playlist_triggers': playlistTriggers,
+  '0008_day_night_playlists': dayNightPlaylists,
 })
 
 /**
@@ -213,6 +214,19 @@ const playlistTriggers = Effect.gen(function* () {
         scheme TEXT NOT NULL
       ) STRICT
     `
+})
+
+/**
+ * A playlist with `day_night` (JSON, without its items) has two lists: its items marked `night`,
+ * after the others in `position`, and the rest. A rotation plays the one `half` names, and keeps
+ * its place in the other in `parked` (JSON, a sequence and position). An older release plays both as one.
+ */
+const dayNightPlaylists = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient
+  yield* sql`ALTER TABLE playlists ADD COLUMN day_night TEXT`
+  yield* sql`ALTER TABLE playlist_items ADD COLUMN night INTEGER NOT NULL DEFAULT 0`
+  yield* sql`ALTER TABLE playlist_rotations ADD COLUMN half TEXT NOT NULL DEFAULT 'day'`
+  yield* sql`ALTER TABLE playlist_rotations ADD COLUMN parked TEXT`
 })
 
 /**

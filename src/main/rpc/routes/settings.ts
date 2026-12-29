@@ -46,6 +46,8 @@ export const SettingsHandlers = SettingsRpcs.toLayer(
         if (needsRestart) {
           yield* restart
         }
+        // The sun rises at another time there, which can make it the other list's turn
+        if (input.city !== undefined) yield* rotation.dispatch({ kind: 'reload' })
 
         return updated
       })

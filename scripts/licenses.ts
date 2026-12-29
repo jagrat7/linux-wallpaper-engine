@@ -22,6 +22,17 @@ interface PackageJson {
   optionalDependencies?: Record<string, string>
 }
 
+/** Data the app ships that no package brings. */
+const DATA: OpenSourceLicense[] = [
+  {
+    name: 'GeoNames cities',
+    version: '2026-12-29',
+    license: 'CC-BY-4.0',
+    text: 'City names and places from GeoNames (https://www.geonames.org), shortened and reordered. Licensed under Creative Commons Attribution 4.0: https://creativecommons.org/licenses/by/4.0/',
+    url: 'https://www.geonames.org',
+  },
+]
+
 const readJson = (file: string): PackageJson => JSON.parse(fs.readFileSync(file, 'utf8'))
 
 /** Finds `name` the way Node does: in node_modules of `fromDir` or any parent */
@@ -119,6 +130,6 @@ export const licensesPlugin = (root: string): Plugin => ({
   resolveId: (id) => (id === VIRTUAL_ID ? RESOLVED_ID : null),
   load: (id) =>
     id === RESOLVED_ID
-      ? `export default ${JSON.stringify([engineLicense(root), ...collectLicenses(root)])}`
+      ? `export default ${JSON.stringify([engineLicense(root), ...collectLicenses(root), ...DATA])}`
       : null,
 })

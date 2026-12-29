@@ -150,6 +150,19 @@ The ADR left these open. Each follows its leaning unless noted.
 - **When the database cannot be opened** there are no playlists to rotate: the playlist service finds none, so starting one reports that it was not found, and the editor already reports that saving fails. Restore still places the other screens. A write that fails while running stops that screen's rotation for the run and keeps its row.
 - **Leftovers from the release before native playlists.** A per-screen `--playlist` backend is found by its `--screen-root`. On the window-mode screen it is found by the name of the playlist the screen saved. One renamed or deleted since the crash is not found; matching any windowed `--playlist` instead would also kill another instance's.
 
+## Added later: day and night playlists
+
+Wallpaper Engine 2.9 splits a playlist into two independent lists, switched at set times, at sunrise and sunset, or by the system's theme. It fits this design without another timer, and the way a playlist follows the desktop's theme (ADR 0016) does most of it:
+
+- **The playlist says whose turn it is.** Each read works out `half`, `wallpapers` (what plays now) and `resting` (the other list), as it works out what a rule stands for. Both lists can hold rules, such as the theme's wallpapers for the night only.
+- **The row names its list.** `half` is `day` or `night`, and `parked` holds the sequence and position of the list that is not playing. A plain playlist is always on `day`.
+- **The screen's own fiber turns it over.** Its wait ends when the interval is up or when the other list's time comes, whichever is first. Then it saves and shows as any switch does, so crashes, revisions and commands need no new rule. A split by the theme turns over with the reload a switch of theme gives.
+- **A list goes on after the item it showed last**, so one that plays a few hours a day still gets to its end. An edit or a theme switch made meanwhile is taken up when its turn comes.
+- **A paused screen stays on its item** past sunset, and changes lists when it is resumed.
+- **A list with nothing on disk gives its turn to the other one.** One whose wallpapers are there but cannot start waits for the other's turn, with that one's last wallpaper on the screen.
+- **Day and night are worked out on this machine** (`packages/playlist/src/day-night.ts`): the sun's height over a place, which has no special case for the midnight sun. The place is the city of the system's timezone, from tzdata's `zone.tab`, unless the user gave their own, saved once in the settings (`city`). The editor asks: Allow looks up the city of their internet address, once, at `get.geojs.io`, and they can type it instead, from `assets/cities.tsv`, a list from GeoNames the app ships. Without Allow nothing goes online. GeoClue, the desktop's location service, was left out as many systems do not have it.
+- **Not built:** Wallpaper Engine's other timings inside a list (at login, never), since rotation only has the timer.
+
 ## Why
 
 - **Every crash case passed with the least code.** 154 lines against 269 for XState and 225 for workflows, with the same SQL underneath.

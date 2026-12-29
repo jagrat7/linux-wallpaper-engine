@@ -5,13 +5,16 @@ import fc from 'fast-check'
 import { TestClock } from 'effect/testing'
 import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vite-plus/test'
 import {
+  DEFAULT_DAY_NIGHT,
   DEFAULT_PLAYLIST_SETTINGS,
+  type DayNight,
   type PlaylistDraft,
   type PlaylistItem,
   type PlaylistSettings,
   type PlaylistWhen,
 } from '@wallpaperx/contracts/playlist'
 import type { WallpaperKey } from '@wallpaperx/contracts/provider'
+import { nextChange } from '@wallpaperx/playlist/day-night'
 import { WINDOW_SCREEN } from '@wallpaperx/contracts/wallpaper'
 import { bootApp } from '#test/helpers/app'
 import { params, timeout } from '#test/helpers/arbitraries'
@@ -19,7 +22,9 @@ import { processAlive, waitFor } from '#test/helpers/fake-commands'
 import { addOmarchyTheme, setOmarchyTheme, writeImage } from '#test/helpers/omarchy'
 import { pacedClock } from '#test/helpers/paced-clock'
 import { createTestEnv } from '#test/helpers/test-env'
+import { ProviderService } from '../providers/provider'
 import { SettingsService } from '../settings'
+import { SystemThemeService } from '../system-theme/system-theme'
 import { RotationService } from './rotation'
 
 // Playlists on the real supervisor, renderers and SQLite, driven through the
@@ -148,6 +153,7 @@ const shows = (want: Record<string, number | string>) =>
 
 interface Row {
   screen: string
+  half: string
   phase: string
   position: number
   due_at: number | null
@@ -1205,6 +1211,213 @@ describe('a playlist that follows the desktop’s theme', () => {
     // A switch it has no trigger for shows the launch has been seen to
     await switchTheme('nord')
     await shows({})
+  })
+})
+
+describe('a day and night playlist', () => {
+  beforeEach(freshLaunch)
+  afterEach(async () => {
+    await real.app.quit()
+    await killBackends()
+  })
+
+  // The minute of the day `minutes` after the start, on whatever clock this machine has
+  const minuteAt = (minutes: number) => {
+    const date = new Date(START + minutes * MINUTE)
+    return date.getHours() * 60 + date.getMinutes()
+  }
+  // Night from 25 to 55 minutes after the start
+  const TIMES = { source: 'times', sunset: minuteAt(25), sunrise: minuteAt(55) } as const
+
+  const split = (
+    day: readonly number[],
+    night: readonly number[],
+    dayNight: Partial<DayNight> = {},
+  ): PlaylistDraft => ({
+    ...draft(day.map(keyOf)),
+    dayNight: { ...DEFAULT_DAY_NIGHT, ...TIMES, ...dayNight, items: draft(night.map(keyOf)).items },
+  })
+  const play = async (playlist: PlaylistDraft) => {
+    const id = String((await real.playlist('playlist.create', playlist)).id)
+    const started = await real.playlist('playlist.start', { playlistId: id, screen: A })
+    return { id, started }
+  }
+  const after = async (minutes: number, wallpaper: number) => {
+    await settledRows(waiting)
+    await real.advance(minutes * MINUTE)
+    await shows({ [A]: wallpaper })
+  }
+  const half = async () => (await real.playlist('playlist.active', undefined))[0]?.half
+
+  it('saves both lists, and refuses a night wallpaper the library does not know', async () => {
+    const saved = split([0, 1], [1, 2], { source: 'sun' })
+    const { id } = await play(saved)
+    expect(await real.playlist('playlist.get', { id })).toMatchObject(saved)
+    const unknown = { ...saved, name: 'Other' }
+    unknown.dayNight = { ...DEFAULT_DAY_NIGHT, items: draft(['steam:1']).items }
+    expect(await real.playlist('playlist.create', unknown)).toMatchObject({ success: false })
+  })
+
+  it('changes lists on the minute, and each goes on where it left off', async () => {
+    await play(split([0, 1, 2], [3, 4]))
+    await shows({ [A]: 0 })
+    await after(10, 1)
+    expect(await half()).toBe('day')
+    await after(14, 2)
+    await after(1, 3)
+    expect(await half()).toBe('night')
+    await after(10, 4)
+    await after(19, 3)
+    // Morning: the day had shown 0, 1 and 2, so it begins again
+    await after(1, 0)
+    expect(await half()).toBe('day')
+    // The next evening the night goes on after 3, which it showed last
+    await settledRows(waiting)
+    await real.suspend((24 * 60 - 30) * MINUTE)
+    await shows({ [A]: 4 })
+  })
+
+  it('comes back on the right list after the app was closed over sunset', async () => {
+    await play(split([0, 1, 2], [3, 4]))
+    await settledRows(waiting)
+    await quit()
+    real = await launch(START + 30 * MINUTE)
+    await real.restore()
+    await shows({ [A]: 3 })
+    await settledRows(waiting)
+    await quit()
+    real = await launch(START + 60 * MINUTE)
+    await real.restore()
+    await shows({ [A]: 1 })
+  })
+
+  it("follows the sun over the user's city, and takes up another one while it plays", async () => {
+    const city = { latitude: 0, longitude: 0, city: 'Null Island' }
+    await real.settings('settings.update', { city })
+    const sun = { ...DEFAULT_DAY_NIGHT, source: 'sun' } as const
+    const sunset = nextChange(sun, city, START) ?? 0
+    await play({ ...split([0], [3], sun) })
+    await after((sunset - START) / MINUTE - 1, 0)
+    await after(1, 3)
+    // A quarter of the way round to the west the sun is still up
+    await settledRows(waiting)
+    await real.settings('settings.update', { city: { ...city, longitude: -90, city: 'West' } })
+    await shows({ [A]: 0 })
+  })
+
+  it('follows the desktop between a light and a dark theme', async () => {
+    env.setPortal()
+    let scheme: 'light' | 'dark' = 'light'
+    let changed: (() => void) | undefined
+    await real.app.run(
+      real.app.service(SystemThemeService).configurePlatform({
+        readScheme: () => scheme,
+        subscribe: (onChange) => {
+          changed = onChange
+          return () => {}
+        },
+      }),
+    )
+    const switchTo = async (next: typeof scheme, wallpaper: number) => {
+      await settledRows(waiting)
+      scheme = next
+      changed?.()
+      await shows({ [A]: wallpaper })
+    }
+    await play(split([0, 1], [3, 4], { source: 'theme' }))
+    await shows({ [A]: 0 })
+    await waitFor(
+      () => changed !== undefined,
+      (listening) => listening,
+    )
+    await switchTo('dark', 3)
+    await after(10, 4)
+    await switchTo('light', 1)
+  })
+
+  it('stays paused on its item through sunset, and changes lists when it is resumed', async () => {
+    const playlist = split([0, 1], [3, 4])
+    const { id } = await play(playlist)
+    await settledRows(waiting)
+    await real.wallpaper('wallpaper.pause', { screen: A })
+    await real.advance(30 * MINUTE)
+    expect(await rows()).toMatchObject([{ phase: 'paused', position: 0 }])
+    await shows({ [A]: 0 })
+    // Not even an edit moves it
+    await real.playlist('playlist.update', { id, playlist: { ...playlist, name: 'Renamed' } })
+    expect(await rows()).toMatchObject([{ phase: 'paused', position: 0, half: 'day' }])
+    await shows({ [A]: 0 })
+    await real.wallpaper('wallpaper.resume', { screen: A })
+    await shows({ [A]: 3 })
+  })
+
+  it('plays the day on through the night while nothing of the night is installed', async () => {
+    env.steam.remove({ id: IDS[3] })
+    const { id } = await play(split([0, 1], [3]))
+    await after(24, 1)
+    await after(1, 1)
+    expect(await half()).toBe('day')
+    expect(await real.playlist('playlist.start', { playlistId: id, screen: B })).toMatchObject({
+      success: true,
+    })
+    await shows({ [A]: 1, [B]: 0 })
+    await real.playlist('playlist.stop', { screen: B })
+    // The day keeps its pace: sunset was no switch
+    await after(8, 1)
+    await after(1, 0)
+
+    // Opened at night, too, and commands still get through
+    await settledRows(waiting)
+    await quit()
+    real = await launch(START + 36 * MINUTE)
+    await real.restore()
+    await shows({ [A]: 0 })
+    await real.wallpaper('wallpaper.setWallpaper', { backgroundId: folderOf(4), screen: B })
+    await shows({ [A]: 0, [B]: 4 })
+
+    env.steam.add({ id: IDS[3], title: 'W4' })
+    await real.app.run(real.app.service(ProviderService).refreshLibrary())
+    await real.app.run(real.app.service(ProviderService).readLibrary({ settled: true }))
+    await shows({ [A]: 3, [B]: 4 })
+    expect(await half()).toBe('night')
+  })
+
+  it('brings the day’s wallpaper back when the night’s cannot start', async () => {
+    fs.writeFileSync(path.join(folderOf(3), 'backend-exits'), '')
+    await play(split([0, 1], [3]))
+    await settledRows(waiting)
+    await real.advance(25 * MINUTE)
+    await eventually(async () => (await settledRows(waiting))[0]?.half, 'night')
+    await shows({ [A]: 0 })
+    await eventually(half, 'day')
+    await after(30, 1)
+  })
+
+  it('brings the day’s wallpaper back when one of the night’s cannot start and the other is not installed', async () => {
+    fs.writeFileSync(path.join(folderOf(3), 'backend-exits'), '')
+    env.steam.remove({ id: IDS[4] })
+    await play(split([0, 1], [3, 4]))
+    await settledRows(waiting)
+    await real.advance(25 * MINUTE)
+    // The next one is tried after a pause
+    await waitFor(rows, ([row]) => row.half === 'night' && row.failures === 1)
+    await real.advance(2000)
+    await eventually(async () => (await settledRows(waiting))[0]?.half, 'night')
+    await shows({ [A]: 0 })
+    await eventually(half, 'day')
+    await after(30, 1)
+  })
+
+  it('takes up an edit: a split taken away at night goes on with the day’s wallpapers', async () => {
+    const playlist = split([0, 1], [3, 1])
+    const { id } = await play(playlist)
+    await after(25, 3)
+    await settledRows(waiting)
+    const { dayNight: _gone, ...plain } = playlist
+    await real.playlist('playlist.update', { id, playlist: plain })
+    await shows({ [A]: 0 })
+    expect(await half()).toBeUndefined()
+    await after(40, 1)
   })
 })
 

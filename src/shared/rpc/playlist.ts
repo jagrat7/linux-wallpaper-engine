@@ -1,6 +1,11 @@
 import { Rpc, RpcGroup } from 'effect/rpc'
 import { Schema } from 'effect'
-import { PlaylistDraft, type ActivePlaylist, type Playlist } from '@wallpaperx/contracts/playlist'
+import {
+  PlaylistDraft,
+  type ActivePlaylist,
+  type Playlist,
+  type Place,
+} from '@wallpaperx/contracts/playlist'
 import type { ApplyResult } from '@wallpaperx/contracts/wallpaper'
 import { contract, type SuccessResult } from './schema'
 
@@ -55,4 +60,13 @@ export const PlaylistRpcs = RpcGroup.make(
   }),
   // The playlist on each screen that plays one, with the wallpaper it shows
   Rpc.make('playlist.active', { success: contract<ActivePlaylist[]>() }),
+  // The cities a search may mean, from a list the app ships; for a blank one, the city of the
+  // system's timezone, if it has one. Read on this machine, never looked up online
+  Rpc.make('playlist.places', {
+    payload: { search: Schema.String },
+    success: contract<Place[]>(),
+  }),
+  // Looks up the city of this machine's internet address online, so only once the user allows
+  // it; null when it cannot be found
+  Rpc.make('playlist.locate', { success: contract<Place | null>() }),
 )
