@@ -101,10 +101,24 @@ export const collectLicenses = (root: string): OpenSourceLicense[] => {
   )
 }
 
-/** Serves `virtual:licenses`: the default export is `collectLicenses(root)` */
+/** Lovely, the engine in every package (engine.json). Its license ships in resources/assets too. */
+const engineLicense = (root: string): OpenSourceLicense => {
+  const { repo, version } = JSON.parse(fs.readFileSync(path.join(root, 'engine.json'), 'utf8'))
+  return {
+    name: 'Lovely',
+    version,
+    license: 'GPL-3.0-only',
+    text: fs.readFileSync(path.join(root, 'assets/lovely-license.txt'), 'utf8').trim(),
+    url: `https://github.com/${repo}`,
+  }
+}
+
+/** Serves `virtual:licenses`: the default export is Lovely, then `collectLicenses(root)` */
 export const licensesPlugin = (root: string): Plugin => ({
   name: 'licenses',
   resolveId: (id) => (id === VIRTUAL_ID ? RESOLVED_ID : null),
   load: (id) =>
-    id === RESOLVED_ID ? `export default ${JSON.stringify(collectLicenses(root))}` : null,
+    id === RESOLVED_ID
+      ? `export default ${JSON.stringify([engineLicense(root), ...collectLicenses(root)])}`
+      : null,
 })

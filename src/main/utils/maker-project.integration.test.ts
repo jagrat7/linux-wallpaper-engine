@@ -19,7 +19,7 @@ import { puppetMdl, squareMdl, writeMaterial, writeModelFile } from '#test/helpe
 import { createTestEnv } from '#test/helpers/test-env'
 import { waitFor } from '#test/helpers/fake-commands'
 import { decodePng, differingShare, distinctColors, testPicture } from '../../../dev/maker/png'
-import { hostCommandExists, hostExecFileAsync } from './host'
+import { hostCommandExists } from './host'
 import {
   bindDocument,
   buildProject,

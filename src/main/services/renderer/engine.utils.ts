@@ -12,7 +12,7 @@ import {
   type WallpaperOverrides,
 } from '@wallpaperx/contracts/wallpaper'
 import { ENGINE } from '@wallpaperx/contracts/engine'
-import { escapeRegExp } from '../../utils/host'
+import { appCacheHome, escapeRegExp } from '../../utils/host'
 import type { DaemonSettings, ShowArgs } from './engine.types'
 
 // How long a compatibility probe runs before what it wrote counts as its verdict
@@ -215,10 +215,6 @@ export const DAEMON_CRASH_WINDOW_MS = 60_000
 
 /** How long a new wallpaper takes to come on. */
 export const DAEMON_TRANSITION_MS = 500
-
-/** Where this copy of the app keeps what it can make again. */
-export const appCacheHome = (env: NodeJS.ProcessEnv = process.env): string =>
-  path.join(env.XDG_CACHE_HOME || path.join(os.homedir(), '.cache'), 'linux-wallpaper-engine')
 
 /**
  * This copy of the app in the names of what it runs. The same on every launch, so what

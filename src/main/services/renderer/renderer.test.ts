@@ -10,9 +10,6 @@ import { bootApp, type TestApp } from '#test/helpers/app'
 import { params, timeout, wallpaperOverrides } from '#test/helpers/arbitraries'
 import { processAlive, waitFor } from '#test/helpers/fake-commands'
 import { createTestEnv } from '#test/helpers/test-env'
-import { WallpaperRpcs } from '../../../shared/rpc/wallpaper'
-import { inProcessCaller } from '#test/helpers/rpc'
-import { WallpaperHandlers } from '../../rpc/routes/wallpaper'
 import { CompatibilityService } from '../compatibility'
 import { SettingsService } from '../settings'
 import { SupervisorService } from '../supervisor/supervisor'
@@ -276,6 +273,9 @@ it('keeps the saved screen when the engine cannot be started, and marks no wallp
       { screen: SCREEN, wallpaper_id: KEY },
     ])
     expect(await app.run(app.service(RendererService).probe(FOLDER))).toBeUndefined()
+    expect((await app.run(app.service(CompatibilityService).getCompatibilityMap))[KEY]).not.toBe(
+      'broken',
+    )
   } finally {
     fs.renameSync(`${engine}.away`, engine)
   }

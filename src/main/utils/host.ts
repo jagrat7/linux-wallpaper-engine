@@ -1,5 +1,6 @@
 import { constants as fsConstants } from 'node:fs'
 import * as fs from 'node:fs/promises'
+import * as os from 'node:os'
 import * as path from 'node:path'
 import { spawn, exec, execFile, type ChildProcess, type SpawnOptions } from 'node:child_process'
 import { promisify } from 'node:util'
@@ -9,6 +10,10 @@ const execPromise = promisify(exec)
 const execFilePromise = promisify(execFile)
 
 export const escapeRegExp = (value: string): string => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+/** Where this copy of the app keeps what it can make again. */
+export const appCacheHome = (env: NodeJS.ProcessEnv = process.env): string =>
+  path.join(env.XDG_CACHE_HOME || path.join(os.homedir(), '.cache'), 'linux-wallpaper-engine')
 
 /**
  * Spawn a command. Kept as a wrapper so services share one spawn seam that tests can mock.

@@ -191,7 +191,8 @@ export class RendererService extends Context.Service<
                   if (handedOut && !killed && !closed) onExit(screens)
                 },
               })
-              if (KIND_CAPABILITIES[item.kind].compatibility) {
+              // One that never started says nothing about the wallpaper
+              if (proc.pid !== undefined && KIND_CAPABILITIES[item.kind].compatibility) {
                 deps.compatibility.monitorProcess(proc, item.wallpaperId)
               }
               pipeOutput(proc, addLine)

@@ -1,10 +1,10 @@
 import * as fs from 'node:fs/promises'
 import * as path from 'node:path'
 import { Effect, Option } from 'effect'
-import { appCacheHome } from '../services/renderer/engine.utils'
 import { resolveResourcePath } from './assets'
 import { engineOverride } from './config'
 import { fromPromise } from './effect'
+import { appCacheHome } from './host'
 
 /**
  * Puts the Lovely that ships with the app first on PATH, so every spawn of it by
