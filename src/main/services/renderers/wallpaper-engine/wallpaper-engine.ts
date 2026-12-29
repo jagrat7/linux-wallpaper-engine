@@ -1,14 +1,9 @@
 import type { ChildProcess } from 'node:child_process'
-import {
-  BACKEND_NOT_INSTALLED_ERROR_MESSAGE,
-  WINDOW_SCREEN,
-  type ScreenItem,
-} from '@wallpaperx/contracts/wallpaper'
+import { WINDOW_SCREEN, type ScreenItem } from '@wallpaperx/contracts/wallpaper'
 import { WALLPAPER_ENGINE_BACKEND, type WallpaperKey } from '@wallpaperx/contracts/provider'
 import { Deferred, Effect, Exit, Option, type Scope } from 'effect'
 import {
   ExitedEarly,
-  MissingBackend,
   StartFailed,
   type IRenderer,
   type ProbeResult,
@@ -26,6 +21,7 @@ import {
   pipeOutput,
   quitting,
   savedPathOf,
+  settingsFor,
   wallpaperPathOf,
 } from '../renderer.utils'
 import type { Launch, OnExit, RendererDeps } from '../renderer.types'
@@ -35,7 +31,7 @@ import {
   PROBE_TIMEOUT_MS,
   engineArgs,
   probeArgs,
-  screenPattern,
+  screenPatterns,
   startOptions,
   wallpaperArgs,
 } from './wallpaper-engine.utils'
@@ -62,9 +58,8 @@ export class WallpaperEngineRenderer implements IRenderer {
    * Start one backend for every screen in `screens`. A linux-wallpaperengine
    * that is missing, or too old to take every flag the app passes, is refused
    * first (`MissingBackend`, `UnusableBackend`). A wallpaper that dies
-   * within a moment is `ExitedEarly`; a playlist is not checked.
+   * within a moment is `ExitedEarly`.
    * Screen `'default'` is the window-mode screen and gets no `--screen-root`.
-   * A playlist that is gone shows the wallpaper it started on.
    */
   readonly start = Effect.fnUntraced(function* (
     this: WallpaperEngineRenderer,
@@ -93,16 +88,16 @@ export class WallpaperEngineRenderer implements IRenderer {
     this: WallpaperEngineRenderer,
     { screens, item }: Parameters<IRenderer['clear']>[0],
   ) {
-    // A window-mode backend is found by the playlist's name or the folder it was started with
+    // A window-mode backend is found by the folder it was started with, or by the
+    // playlist's name when a release before native playlists started it
     const windowed = screens.includes(WINDOW_SCREEN)
     const playlist =
       windowed && item.playlistId
         ? (yield* this.deps.playlist.getPlaylist({ id: item.playlistId }))?.name
         : undefined
     const backgroundId = windowed ? yield* savedPathOf(this.deps, item.wallpaperId) : null
-    const patterns = screens.flatMap(
-      (screen) =>
-        screenPattern(screen, { playlist, backgroundId: backgroundId ?? undefined }) ?? [],
+    const patterns = screens.flatMap((screen) =>
+      screenPatterns(screen, { playlist, backgroundId: backgroundId ?? undefined }),
     )
     // Give the compositor a moment to drop the killed backend's surface
     if (yield* killMatching(patterns)) yield* Effect.sleep(REPLACE_GRACE_MS)
@@ -169,8 +164,7 @@ export class WallpaperEngineRenderer implements IRenderer {
 
   /**
    * Spawn the backend showing `item` on `screens`, as a resource of the start,
-   * so it dies with a start that fails. A playlist that is gone shows the
-   * wallpaper it started on. A wallpaper that dies within a moment is
+   * so it dies with a start that fails. A wallpaper that dies within a moment is
    * `ExitedEarly`. Anything unexpected fails the start with its message.
    */
   private readonly launch = Effect.fnUntraced(
@@ -180,16 +174,11 @@ export class WallpaperEngineRenderer implements IRenderer {
       item: ScreenItem,
       onExit: OnExit,
     ): Effect.fn.Return<Launch, StartError, Scope.Scope> {
-      const playlist = item.playlistId
-        ? yield* this.deps.playlist.getPlaylist({ id: item.playlistId })
-        : null
-      if (playlist) return yield* this.launchPlaylist(screens, playlist.id, onExit)
-
       const folder = yield* wallpaperPathOf(this.deps, item.wallpaperId)
       if (folder === null) {
         return yield* new StartFailed({ message: 'This wallpaper is not in the library' })
       }
-      const launch = yield* this.launchWallpaper(screens, item.wallpaperId, folder, onExit)
+      const launch = yield* this.launchWallpaper(screens, item, folder, onExit)
       if (!(yield* exitedEarly(launch.proc))) return launch
       if (this.closed) return yield* quitting()
       return yield* new ExitedEarly({})
@@ -207,56 +196,17 @@ export class WallpaperEngineRenderer implements IRenderer {
   private readonly launchWallpaper = Effect.fnUntraced(function* (
     this: WallpaperEngineRenderer,
     screens: string[],
-    wallpaperId: WallpaperKey,
+    item: ScreenItem,
     folder: string,
     onExit: OnExit,
   ): Effect.fn.Return<Launch, StartFailed, Scope.Scope> {
-    const settings = yield* this.deps.settings.loadSettings
+    const settings = yield* settingsFor(this.deps, item)
     const options = startOptions(settings, folder, screens)
-    const overrides = yield* overridesOf(this.deps, wallpaperId)
+    const overrides = yield* overridesOf(this.deps, item.wallpaperId)
     const assetsDir =
       settings.assetsDir ?? (yield* this.deps.playlist.resolveWallpaperEngineAssetsDir())
     const args = wallpaperArgs(screens, options, engineArgs(options, overrides, assetsDir))
-    return yield* this.spawn(screens, args, wallpaperId, onExit)
-  })
-
-  /**
-   * Spawn a backend running playlist `playlistId` on `screens`. Its command line
-   * comes from the playlist runner, as for the app's own playlist starts; the
-   * runner writes Steam's config and hands it back, and the backend is spawned
-   * here, as a resource of the start. The runner draws in one window when
-   * window mode is on, so then only screen `'default'` can be asked for; other
-   * screens fail rather than name screens it never draws. The compatibility
-   * check watches it as the wallpaper the runner starts it on, which an edit of
-   * the playlist can have changed since the screen was saved.
-   */
-  private readonly launchPlaylist = Effect.fnUntraced(function* (
-    this: WallpaperEngineRenderer,
-    screens: string[],
-    playlistId: string,
-    onExit: OnExit,
-  ): Effect.fn.Return<Launch, StartError, Scope.Scope> {
-    let command: { args: string[]; lead: WallpaperKey } | undefined
-    const result = yield* this.deps.playlist.startProcess(
-      playlistId,
-      screens,
-      async (keys, args, _options, lead) => {
-        if (keys.join('\n') !== screens.join('\n')) {
-          throw new Error(
-            `Window mode is on, so a playlist can only start on screen '${WINDOW_SCREEN}'`,
-          )
-        }
-        command = { args, lead }
-      },
-    )
-    if (result.success && command) {
-      return yield* this.spawn(screens, command.args, command.lead, onExit)
-    }
-    const message = result.error ?? 'Failed to start the backend'
-    if (message === BACKEND_NOT_INSTALLED_ERROR_MESSAGE) {
-      return yield* new MissingBackend({ message })
-    }
-    return yield* new StartFailed({ message })
+    return yield* this.spawn(screens, args, item.wallpaperId, onExit)
   })
 
   /**

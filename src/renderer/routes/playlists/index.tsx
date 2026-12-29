@@ -11,10 +11,8 @@ import { FilterBar } from '@/components/filter-bar'
 import { EmptyState } from '@/components/empty-state'
 import { DebugLogDialog } from '@/components/wallpaper/debug-log-dialog'
 import { BackendNotInstalledDialog } from '@/components/wallpaper/backend-not-installed-dialog'
-import {
-  BACKEND_NOT_INSTALLED_ERROR_MESSAGE,
-  type Wallpaper,
-} from '@wallpaperx/contracts/wallpaper'
+import { ErrorMessage } from '@/components/error-message'
+import type { Wallpaper, WallpaperKind } from '@wallpaperx/contracts/wallpaper'
 
 export const Route = createFileRoute('/playlists/')({
   component: PlaylistsPage,
@@ -24,6 +22,7 @@ const deleteAtom = rpcMutation('playlist.delete', {
   invalidates: ['playlist.list', 'playlist.active'],
 })
 const startAtom = rpcMutation('playlist.start')
+const stepAtom = rpcMutation('playlist.step')
 const NO_PLAYLISTS: Playlist[] = []
 const NO_WALLPAPERS: Wallpaper[] = []
 
@@ -32,7 +31,11 @@ function PlaylistsPage() {
   const [applyingPlaylist, setApplyingPlaylist] = useState<string | null>(null)
   const [debugScreen, setDebugScreen] = useState<string | null>(null)
   const [searchQuery, setSearchQuery] = useState('')
-  const [showBackendDialog, setShowBackendDialog] = useState(false)
+  const [startError, setStartError] = useState<string | null>(null)
+  const [backendDialog, setBackendDialog] = useState<{ open: boolean; kind: WallpaperKind }>({
+    open: false,
+    kind: 'wallpaper-engine',
+  })
   const searchInputRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
@@ -48,6 +51,7 @@ function PlaylistsPage() {
 
   const settings = useAtomValue(rpcQuery('settings.get'), dataOf)
   const displays = useAtomValue(rpcQuery('display.list'), dataOf)
+  const activePlaylist = useAtomValue(rpcQuery('playlist.active'), dataOf)
   const playlistsResult = useAtomValue(rpcQuery('playlist.list'))
   const playlists = dataOf(playlistsResult) ?? NO_PLAYLISTS
   const wallpapersResult = useAtomValue(rpcQuery('wallpaper.getWallpapers'))
@@ -55,18 +59,18 @@ function PlaylistsPage() {
   const installed = useMemo(() => wallpapersByKey(wallpapers), [wallpapers])
   const deletePlaylist = useAtomSet(deleteAtom, { mode: 'promise' })
   const start = useAtomSet(startAtom, { mode: 'promise' })
+  const step = useAtomSet(stepAtom)
   const invalidate = useAtomSet(invalidateAtom, { mode: 'promise' })
 
   const handleApply = async (playlistId: string, screen?: string) => {
     setApplyingPlaylist(playlistId)
+    setStartError(null)
     try {
       const result = await start({ playlistId, screen })
       if (!result.success) {
-        const error = 'error' in result ? result.error : undefined
-        const missing = 'missingBackend' in result && result.missingBackend
-        if (missing || error === BACKEND_NOT_INSTALLED_ERROR_MESSAGE) {
-          setShowBackendDialog(true)
-        }
+        if (result.missingBackend && result.wallpaperKind)
+          setBackendDialog({ open: true, kind: result.wallpaperKind })
+        else setStartError(result.error ?? 'The playlist could not be started')
         return
       }
 
@@ -135,6 +139,8 @@ function PlaylistsPage() {
         }
       />
 
+      <ErrorMessage message={startError} setMessage={setStartError} className="bg-destructive/10" />
+
       {filteredPlaylists.length === 0 ? (
         <EmptyState
           icon={Shuffle}
@@ -147,17 +153,24 @@ function PlaylistsPage() {
         />
       ) : (
         <div className="-mr-4 flex flex-col gap-1">
-          {filteredPlaylists.map((playlist) => (
-            <PlaylistRow
-              key={playlist.id}
-              playlist={playlist}
-              wallpapers={playlist.items.flatMap((item) => installed.get(item) ?? [])}
-              isApplying={applyingPlaylist === playlist.id}
-              onApply={(screen) => handleApply(playlist.id, screen)}
-              onEdit={() => handleEdit(playlist)}
-              onDelete={() => handleDelete(playlist.id)}
-            />
-          ))}
+          {filteredPlaylists.map((playlist) => {
+            const playing = activePlaylist?.filter((entry) => entry.id === playlist.id) ?? []
+            return (
+              <PlaylistRow
+                key={playlist.id}
+                playlist={playlist}
+                wallpapers={playlist.items.flatMap((item) => installed.get(item) ?? [])}
+                isApplying={applyingPlaylist === playlist.id}
+                playing={playing}
+                onApply={(screen) => handleApply(playlist.id, screen)}
+                onStep={(direction) =>
+                  step({ direction, screens: playing.map(({ screen }) => screen) })
+                }
+                onEdit={() => handleEdit(playlist)}
+                onDelete={() => handleDelete(playlist.id)}
+              />
+            )
+          })}
         </div>
       )}
 
@@ -169,9 +182,9 @@ function PlaylistsPage() {
         />
       )}
       <BackendNotInstalledDialog
-        open={showBackendDialog}
-        onOpenChange={setShowBackendDialog}
-        kind={'wallpaper-engine'}
+        open={backendDialog.open}
+        onOpenChange={(open) => setBackendDialog((dialog) => ({ ...dialog, open }))}
+        kind={backendDialog.kind}
       />
     </div>
   )

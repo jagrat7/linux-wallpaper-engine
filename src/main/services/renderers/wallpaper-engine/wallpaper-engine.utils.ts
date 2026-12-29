@@ -29,17 +29,20 @@ const windowedPattern = (flag: string, value: string): string =>
   `linux-wallpaperengine[^ ]* (--window [^ ]+ )?${escapeRegExp(flag)} ${escapeRegExp(value)}( |$)`
 
 /**
- * The command-line pattern of the backend drawing on `screen`. A real screen is
+ * The command-line patterns of a backend drawing on `screen`. A real screen is
  * found by its `--screen-root`. The window-mode `'default'` screen has none, so
- * it is found by the playlist or wallpaper it leads with.
+ * it is found by the wallpaper it shows, or by the playlist a release before
+ * native playlists started it with (`--playlist`), which a crash can leave running.
  */
-export const screenPattern = (
+export const screenPatterns = (
   screen: string,
   { playlist, backgroundId }: { playlist?: string; backgroundId?: string },
-): string | null => {
-  if (screen !== WINDOW_SCREEN) return backendArgPattern('--screen-root', screen)
-  if (playlist) return windowedPattern('--playlist', playlist)
-  return backgroundId ? windowedPattern('--bg', backgroundId) : null
+): string[] => {
+  if (screen !== WINDOW_SCREEN) return [backendArgPattern('--screen-root', screen)]
+  return [
+    ...(backgroundId ? [windowedPattern('--bg', backgroundId)] : []),
+    ...(playlist ? [windowedPattern('--playlist', playlist)] : []),
+  ]
 }
 
 // ── Building the command line ──────────────────────────────────────────────

@@ -11,11 +11,14 @@ import {
 import { Cause, Effect, FiberSet, Stream, type Fiber, type Scope } from 'effect'
 import type { AppServices } from '../runtime'
 import { InvalidationService } from '../services/invalidation'
+import { RotationService } from '../services/rotation/rotation'
 import { SupervisorService } from '../services/supervisor/supervisor'
 import { APP_NAME } from '@wallpaperx/contracts/app'
 import { isPlaybackInvalidationKey } from '@wallpaperx/contracts/wallpaper'
+import { PlaylistRpcs } from '../../shared/rpc/playlist'
 import { WallpaperRpcs } from '../../shared/rpc/wallpaper'
 import { inProcessCaller } from '../rpc/client'
+import { PlaylistHandlers } from '../rpc/routes/playlist'
 import { WallpaperHandlers } from '../rpc/routes/wallpaper'
 import { resolveAssetPath } from './assets'
 import { startTray } from './tray-startup'
@@ -74,18 +77,20 @@ export const makeAppTray = Effect.fnUntraced(function* ({
   isQuitting,
 }: AppTrayOptions): Effect.fn.Return<AppTray, never, AppServices | Scope.Scope> {
   const supervisor = yield* SupervisorService
+  const rotation = yield* RotationService
   const invalidation = yield* InvalidationService
   // The menu's clicks and the startup retry run in this scope, on the app's services
   const runFork = yield* FiberSet.makeRuntime<AppServices>()
   // The tray asks for what the UI asks for, through the same handlers (ADR 0007)
   const call = inProcessCaller(WallpaperRpcs, WallpaperHandlers)
+  const callPlaylist = inProcessCaller(PlaylistRpcs, PlaylistHandlers)
   const runTrayAction = (
     action: Effect.Effect<{ success: boolean; error?: string }, unknown, AppServices>,
     fallback: string,
   ) => {
     runFork(trayAction(action, fallback))
   }
-  // Stops playlists too, since they run as the same tracked backend processes
+  // Ends playlists too
   const stopAllWallpapers = call('wallpaper.stopWalpaper', {})
   let tray: Tray | null = null
   let startup: Fiber.Fiber<void> | null = null
@@ -100,8 +105,8 @@ export const makeAppTray = Effect.fnUntraced(function* ({
   }
 
   // Tray menu reflects live playback state; rebuilt whenever it changes.
-  // Pause/resume/stop work for playlists too — a playlist runs as the same
-  // tracked backend process, so freezing it halts rendering and rotation.
+  // Pause/resume/stop work for playlists too: pausing one stops its clock as well.
+  // Next and previous show while one plays.
   const buildTrayContextMenu = () => {
     // A screen kept without a backend, such as after a missing backend, is not playing
     const screens = [...supervisor.screens().values()].filter((screen) => screen.live)
@@ -128,6 +133,28 @@ export const makeAppTray = Effect.fnUntraced(function* ({
         enabled: hasPaused,
         click: () => runTrayAction(call('wallpaper.resume', {}), 'Failed to resume wallpapers'),
       },
+      ...(rotation.rotations().size > 0
+        ? [
+            {
+              label: 'Next Wallpaper',
+              icon: trayMenuIcon('next'),
+              click: () =>
+                runTrayAction(
+                  callPlaylist('playlist.step', { direction: 'next' }),
+                  'Failed to show the next wallpaper',
+                ),
+            },
+            {
+              label: 'Previous Wallpaper',
+              icon: trayMenuIcon('previous'),
+              click: () =>
+                runTrayAction(
+                  callPlaylist('playlist.step', { direction: 'previous' }),
+                  'Failed to show the previous wallpaper',
+                ),
+            },
+          ]
+        : []),
       {
         label: 'Random Wallpaper',
         icon: trayMenuIcon('shuffle'),

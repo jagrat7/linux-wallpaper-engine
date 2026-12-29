@@ -94,8 +94,8 @@ export const printText = (text: string): string => `cat <<'LWE_TEXT_END'\n${text
  * The fake `linux-wallpaperengine`. It writes its argv, NUL separated and ended
  * by a record separator, to `backend.<pid>.args`, then `exec`s `sleep` under the command line
  * `linux-wallpaperengine <args>`, so the app finds it by the same patterns as the
- * real backend and real SIGSTOP, SIGCONT and SIGKILL reach it. A `--bg` or
- * `--playlist` value holding `exit-early` dies at once, as a backend that cannot
+ * real backend and real SIGSTOP, SIGCONT and SIGKILL reach it. A `--bg`
+ * value holding `exit-early` dies at once, as a backend that cannot
  * load its wallpaper does. A wallpaper folder holding `backend-stderr.txt` has
  * that written to stderr, and one holding `backend-exits` dies after writing it.
  * `--help` prints the real help (`BACKEND_HELP.engine`) and exits, as the real one

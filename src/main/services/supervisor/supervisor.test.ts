@@ -636,14 +636,14 @@ describe('quitting', () => {
     )
     await waitFor(env.liveBackends, (live) => live.length === 1)
 
-    // A show that waits inside the queue until the test lets it go, and a stop behind it.
+    // A restart that waits inside the queue until the test lets it go, and a stop behind it.
     // Their callers run off the runtime, which interrupts its own fibers when it is disposed
     const inside = Promise.withResolvers<void>()
     const gate = Promise.withResolvers<void>()
     const running = Effect.runPromise(
       supervisor.dispatch({
-        kind: 'show',
-        placements: () =>
+        kind: 'restart',
+        instead: () =>
           Effect.promise(async () => {
             inside.resolve()
             await gate.promise

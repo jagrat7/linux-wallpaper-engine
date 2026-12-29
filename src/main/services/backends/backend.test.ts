@@ -2276,8 +2276,8 @@ describe('a backend downloaded from its release', () => {
   const repo = engine.packages.release ?? ''
   const folder = releaseFolder(env.userData, engine)
   const current = path.join(folder, 'current', 'linux-wallpaperengine')
-  // A build older than the app: its help lacks --playlist
-  const OLD = `${printText(BACKEND_HELP.engine.replaceAll('--playlist', '--playlisx'))}\nexit 0`
+  // A build older than the app: its help lacks --disable-particles
+  const OLD = `${printText(BACKEND_HELP.engine.replaceAll('--disable-particles', '--disable-particlex'))}\nexit 0`
   let github: FakeReleases
   let savedPath: string | undefined
 
@@ -2347,7 +2347,7 @@ describe('a backend downloaded from its release', () => {
     const backends = service()
     const before = await engineState(backends)
     expect(before).toMatchObject({ installed: true, source: { kind: 'path' } })
-    expect(before.unusable).toContain('--playlist')
+    expect(before.unusable).toContain('--disable-particles')
     expect(providerSetup(steamWith(before))).toMatchObject({ kind: 'reinstall', update: true })
 
     expect(await Effect.runPromise(backends.mutate({ kind: 'install', backend: engine }))).toEqual({
@@ -2366,7 +2366,7 @@ describe('a backend downloaded from its release', () => {
     expect(backendOrigin(after)).toBe('1.2.0 · GitHub release')
     // Found first, so every spawn of the bare command runs it; the copy on PATH is left alone
     expect(await resolveHostCommand(engine.command)).toBe(current)
-    expect(fs.readFileSync(BACKEND, 'utf8')).toContain('--playlisx')
+    expect(fs.readFileSync(BACKEND, 'utf8')).toContain('--disable-particlex')
     expect(downloaded()).toEqual(['current', 'v1.2.0'])
     expect(fs.readlinkSync(path.join(folder, 'current'))).toBe('v1.2.0')
     for (const tool of ['yay', 'pkexec']) expect(env.calls(tool)).toEqual([])

@@ -108,7 +108,7 @@ export class AwwwRenderer implements IRenderer {
     if (file === null) {
       return yield* new StartFailed({ message: 'This image is not in the library' })
     }
-    const resize = awwwResize(yield* imageScalingOf(this.deps, item.wallpaperId))
+    const resize = awwwResize(yield* imageScalingOf(this.deps, item))
 
     const onExit = (lost: readonly string[]) => request.onExit(lost)
     this.starting++

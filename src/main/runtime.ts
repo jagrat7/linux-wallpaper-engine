@@ -9,6 +9,7 @@ import { PlaylistService } from './services/playlists/playlist'
 import { ProviderService } from './services/providers/provider'
 import { RemoteService } from './services/remotes/remote'
 import { RendererService } from './services/renderers/renderer'
+import { RotationService } from './services/rotation/rotation'
 import { SettingsService } from './services/settings'
 import { StoreService } from './services/store'
 import { SupervisorService } from './services/supervisor/supervisor'
@@ -37,7 +38,8 @@ const Library = Layer.mergeAll(
   CompatibilityService.layer,
 ).pipe(Layer.provideMerge(Core))
 
-const Screens = SupervisorService.layer.pipe(
+const Screens = RotationService.layer.pipe(
+  Layer.provideMerge(SupervisorService.layer),
   Layer.provideMerge(RendererService.layer),
   Layer.provideMerge(ProviderService.layer),
   Layer.provideMerge(MakerService.layer),

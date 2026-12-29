@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ListVideo, Monitor, Pause, Play, Square } from 'lucide-react'
+import { ListVideo, Monitor, Pause, Play, SkipBack, SkipForward, Square } from 'lucide-react'
 import { useNavigate } from '@tanstack/react-router'
 import { useAtomSet } from '@effect/atom-react'
 import { IconButton } from '@/components/ui/icon-button'
@@ -8,6 +8,7 @@ import { useStaticFrame } from '@/hooks/use-static-frame'
 import { mediaUrl } from '@/lib/platform'
 import { rpcMutation } from '@/lib/rpc'
 import { cn } from '@/lib/utils'
+import type { ActivePlaylist } from '@wallpaperx/contracts/playlist'
 import type { ActiveWallpaperEntry } from '@wallpaperx/contracts/wallpaper'
 
 const stopAtom = rpcMutation('wallpaper.stopWalpaper', {
@@ -16,6 +17,7 @@ const stopAtom = rpcMutation('wallpaper.stopWalpaper', {
 const stopPlaylistAtom = rpcMutation('playlist.stop', {
   invalidates: ['wallpaper.getActiveWallpaper', 'playlist.active'],
 })
+const stepAtom = rpcMutation('playlist.step')
 const pauseAtom = rpcMutation('wallpaper.pause')
 const resumeAtom = rpcMutation('wallpaper.resume')
 const button = 'text-foreground/90 hover:bg-foreground/5 shrink-0'
@@ -23,7 +25,7 @@ const button = 'text-foreground/90 hover:bg-foreground/5 shrink-0'
 interface ScreenStatusProps {
   screen: string
   wallpaper: ActiveWallpaperEntry | undefined
-  playlist: { id: string; name: string } | undefined
+  playlist: ActivePlaylist | undefined
 }
 
 /** One screen's spot, as wide with nothing playing as with a wallpaper, so the bar stays put. */
@@ -31,6 +33,7 @@ export function ScreenStatus({ screen, wallpaper, playlist }: ScreenStatusProps)
   const navigate = useNavigate()
   const stopWallpaper = useAtomSet(stopAtom)
   const stopPlaylist = useAtomSet(stopPlaylistAtom)
+  const step = useAtomSet(stepAtom)
   const pause = useAtomSet(pauseAtom, { mode: 'promise' })
   const resume = useAtomSet(resumeAtom, { mode: 'promise' })
   const [pauseFailure, setPauseFailure] = useState<{ key: string; message: string } | null>(null)
@@ -73,12 +76,25 @@ export function ScreenStatus({ screen, wallpaper, playlist }: ScreenStatusProps)
     )
   }
 
-  // The backend rotates a playlist's wallpapers itself, so the picture and title are only the
-  // one it started with: the playlist's name stands in for them
-  const name = playlist?.name ?? title
+  const name = playlist ? `${playlist.name} › ${title}` : title
+
+  // A playlist's two extra buttons make its spot wider, and give way first when there is no room.
+  // The queries refresh from the applied event the switch announces
+  const stepButton = (direction: 'next' | 'previous') => {
+    const label = direction === 'next' ? 'Next wallpaper' : 'Previous wallpaper'
+    return (
+      <IconButton
+        icon={direction === 'next' ? SkipForward : SkipBack}
+        aria-label={label}
+        title={label}
+        onClick={() => step({ direction, screens: [screen] })}
+        className={cn(button, 'hidden @min-[14rem]:inline-flex')}
+      />
+    )
+  }
 
   return (
-    <div role="group" aria-label={screen} className={spot}>
+    <div role="group" aria-label={screen} className={cn(spot, playlist && 'w-76')}>
       <button
         type="button"
         onClick={() => (playlist ? navigate({ to: '/playlists' }) : openDetails())}
@@ -94,11 +110,14 @@ export function ScreenStatus({ screen, wallpaper, playlist }: ScreenStatusProps)
         <div className="hidden min-w-0 flex-col pr-1.5 pl-2.5 text-xs @min-[10rem]:flex">
           <span className="flex min-w-0 items-center gap-1 text-[0.8125rem] font-semibold">
             {playlist && <ListVideo className="size-3.5 shrink-0" />}
-            <span className="truncate">{name}</span>
+            <span className="truncate">{title}</span>
           </span>
-          <span className="text-foreground/80 truncate">{screen}</span>
+          <span className="text-foreground/80 truncate">
+            {playlist ? `${playlist.name} · ${screen}` : screen}
+          </span>
         </div>
       </button>
+      {playlist && stepButton('previous')}
       <IconButton
         icon={paused ? Play : Pause}
         aria-label={paused ? 'Resume wallpaper' : 'Pause wallpaper'}
@@ -106,6 +125,7 @@ export function ScreenStatus({ screen, wallpaper, playlist }: ScreenStatusProps)
         onClick={togglePause}
         className={cn(button, pauseError && 'text-destructive hover:text-destructive')}
       />
+      {playlist && stepButton('next')}
       <IconButton
         icon={Square}
         aria-label="Stop wallpaper"

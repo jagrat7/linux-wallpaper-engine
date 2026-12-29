@@ -120,7 +120,7 @@ export const WINDOW_SCREEN = 'default'
  * What one screen shows. Says what it is, never which renderer, and names its
  * wallpaper by id only: the renderer finds the folder, the settings and the
  * wallpaper's overrides when it starts. When it plays a playlist, the wallpaper
- * is the one the playlist started on.
+ * is the item the playlist is on.
  */
 export type ScreenItem = {
   kind: WallpaperKind

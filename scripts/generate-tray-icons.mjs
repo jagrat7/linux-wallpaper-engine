@@ -10,7 +10,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { AppWindow, Pause, Play, Power, Shuffle, Square } from 'lucide-react'
+import { AppWindow, Pause, Play, Power, Shuffle, SkipBack, SkipForward, Square } from 'lucide-react'
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -26,6 +26,8 @@ const ICONS = [
   { name: 'pause', Icon: Pause },
   { name: 'play', Icon: Play },
   { name: 'shuffle', Icon: Shuffle },
+  { name: 'next', Icon: SkipForward },
+  { name: 'previous', Icon: SkipBack },
   { name: 'stop', Icon: Square },
   { name: 'quit', Icon: Power },
 ]

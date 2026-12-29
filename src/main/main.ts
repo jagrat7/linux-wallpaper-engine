@@ -6,6 +6,7 @@ import {
   nativeTheme,
   systemPreferences,
   BrowserWindow,
+  powerMonitor,
   screen,
 } from 'electron'
 import path from 'node:path'
@@ -20,7 +21,7 @@ import { devServer } from './utils/config.ts'
 import { fromPromise, logFailures } from './utils/effect.ts'
 import { makeAppTray, type AppTray } from './utils/tray.ts'
 import { InvalidationService } from './services/invalidation.ts'
-import { SupervisorService } from './services/supervisor/supervisor.ts'
+import { RotationService } from './services/rotation/rotation.ts'
 import { SystemThemeService } from './services/system-theme/system-theme.ts'
 import { DatabaseService } from './services/database/database.ts'
 import { PlaylistService } from './services/playlists/playlist.ts'
@@ -54,7 +55,6 @@ const isPrimaryInstance = app.requestSingleInstanceLock({ page: launchPage })
 // own events below all use these instances
 const runtime = makeAppRuntime()
 const settings = serviceOf(runtime, SettingsService)
-const supervisor = serviceOf(runtime, SupervisorService)
 const database = serviceOf(runtime, DatabaseService)
 
 if (!isPrimaryInstance) {
@@ -189,13 +189,18 @@ void app.whenReady().then(() => {
     }).pipe(logFailures('Opening the database failed:')),
   )
 
-  // Bring back the last run's wallpapers. Only this instance holds the
+  // Bring back the last run's wallpapers and playlists. Only this instance holds the
   // single-instance lock, so a second launch never restores on top of the first
+  const rotation = serviceOf(runtime, RotationService)
   runtime.runFork(
-    supervisor
-      .dispatch({ kind: 'restart' })
-      .pipe(logFailures('Restoring saved wallpapers failed:')),
+    rotation.dispatch({ kind: 'restore' }).pipe(logFailures('Restoring saved wallpapers failed:')),
   )
+
+  // Timers do not count suspended time, so each playlist waits again from its
+  // saved deadline, switching once if it passed during the suspend
+  powerMonitor.on('resume', () => {
+    runtime.runFork(rotation.dispatch({ kind: 'wake' }))
+  })
 
   // Register protocol handler for local files
   protocol.handle('local-file', (request) => {

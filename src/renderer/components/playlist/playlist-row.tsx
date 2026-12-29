@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { ImageOff, MoreVertical, Pencil, Trash2 } from 'lucide-react'
+import { ImageOff, MoreVertical, Pencil, SkipBack, SkipForward, Trash2 } from 'lucide-react'
 import { EmptyState } from '@/components/empty-state'
 import { Button } from '@/components/ui/button'
 import {
@@ -20,8 +20,9 @@ import { ApplyButton } from '@/components/wallpaper/apply-button'
 import { StillThumbnail } from '@/components/wallpaper/still-thumbnail'
 import { mediaUrl } from '@/lib/platform'
 import { cn } from '@/lib/utils'
-import type { Playlist } from '@wallpaperx/contracts/playlist'
+import type { ActivePlaylist, Playlist } from '@wallpaperx/contracts/playlist'
 import type { Wallpaper } from '@wallpaperx/contracts/wallpaper'
+import { wallpaperKey } from '@wallpaperx/wallpaper-key'
 import { PlaylistBlend } from './playlist-blend'
 import { PlaylistFacts } from './playlist-facts'
 
@@ -30,7 +31,11 @@ interface PlaylistRowProps {
   /** The playlist's installed wallpapers, in play order. */
   wallpapers: Wallpaper[]
   isApplying: boolean
+  /** Where this playlist rotates, and what each screen shows. */
+  playing: ActivePlaylist[]
   onApply: (screen?: string) => Promise<void>
+  /** Shows the next or previous item on every screen it rotates on. */
+  onStep: (direction: 'next' | 'previous') => void
   onEdit: () => void
   onDelete: () => void
 }
@@ -63,12 +68,16 @@ export function PlaylistRow({
   playlist,
   wallpapers,
   isApplying,
+  playing,
   onApply,
+  onStep,
   onEdit,
   onDelete,
 }: PlaylistRowProps) {
   const [carousel, setCarousel] = useState<CarouselApi>()
   useWheelScroll(carousel)
+  // The item each rotating screen shows, and whether it is paused
+  const shown = new Map(playing.map((entry) => [entry.wallpaperId, entry.paused]))
 
   return (
     <div className="group flex h-46 gap-1 select-none">
@@ -112,6 +121,19 @@ export function PlaylistRow({
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
+              {playing.length > 0 && (
+                <>
+                  <DropdownMenuItem onClick={() => onStep('next')}>
+                    <SkipForward className="size-4" />
+                    Next wallpaper
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => onStep('previous')}>
+                    <SkipBack className="size-4" />
+                    Previous wallpaper
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                </>
+              )}
               <DropdownMenuItem onClick={onEdit}>
                 <Pencil className="size-4" />
                 Edit
@@ -136,16 +158,29 @@ export function PlaylistRow({
           className="min-w-0 flex-1"
         >
           <CarouselContent className="ml-0 gap-1">
-            {wallpapers.map((wallpaper, index) => (
-              <CarouselItem key={`${index}:${wallpaper.path}`} className="basis-auto pl-0">
-                <StillThumbnail
-                  src={mediaUrl(wallpaper.thumbnail)}
-                  alt={wallpaper.title}
-                  label={wallpaper.title}
-                  containerClassName="bg-muted/60 size-46"
-                />
-              </CarouselItem>
-            ))}
+            {wallpapers.map((wallpaper, index) => {
+              const paused = shown.get(wallpaperKey(wallpaper.provider, wallpaper.id))
+              return (
+                <CarouselItem
+                  key={`${index}:${wallpaper.path}`}
+                  aria-current={paused === undefined ? undefined : 'true'}
+                  className={cn(
+                    'relative basis-auto pl-0',
+                    // Over the picture, as the carousel would cut off a ring around it
+                    paused !== undefined &&
+                      'after:pointer-events-none after:absolute after:inset-0 after:border-3',
+                    paused ? 'after:border-warning' : 'after:border-success',
+                  )}
+                >
+                  <StillThumbnail
+                    src={mediaUrl(wallpaper.thumbnail)}
+                    alt={wallpaper.title}
+                    label={wallpaper.title}
+                    containerClassName="bg-muted/60 size-46"
+                  />
+                </CarouselItem>
+              )
+            })}
           </CarouselContent>
           <CarouselButtons
             className={cn(shownOnHover, '*:bg-background/80 *:disabled:opacity-0')}
