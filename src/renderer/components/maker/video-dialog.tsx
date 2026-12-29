@@ -204,7 +204,7 @@ export function VideoDialog({
               <AlertDescription>
                 {canStream
                   ? 'Videos are written by FFmpeg. Install the “ffmpeg” package with your system’s package manager, then open this again.'
-                  : 'This linux-wallpaperengine cannot draw off screen. Update it in Settings, then open this again.'}
+                  : 'This Lovely cannot draw off screen. Update it in Settings, then open this again.'}
               </AlertDescription>
             </Alert>
             <DialogFooter>

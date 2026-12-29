@@ -33,8 +33,8 @@ const assetsDir = path.join(
 const help =
   process.env.LWE_RENDER_TESTS === '1' &&
   existsSync(assetsDir) &&
-  (await hostCommandExists('linux-wallpaperengine'))
-    ? await hostExecFileAsync('linux-wallpaperengine', ['--help']).then(
+  (await hostCommandExists('lovely'))
+    ? await hostExecFileAsync('lovely', ['--help']).then(
         ({ stdout }) => stdout,
         () => '',
       )
@@ -137,7 +137,7 @@ interface Pixel {
 async function render(name: string, document: MakerDocument) {
   const projectDir = await write(name, document)
   const file = path.join(projectDir, 'frame.png')
-  const { stdout, stderr } = await hostExecFileAsync('linux-wallpaperengine', [
+  const { stdout, stderr } = await hostExecFileAsync('lovely', [
     '--headless',
     '--window',
     `0x0x${WIDTH}x${HEIGHT}`,

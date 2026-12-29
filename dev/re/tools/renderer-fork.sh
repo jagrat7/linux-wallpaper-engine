@@ -19,7 +19,7 @@ case ${1:-} in
   build)
     export CPLUS_INCLUDE_PATH="$out/glm${CPLUS_INCLUDE_PATH:+:$CPLUS_INCLUDE_PATH}"
     cmake -S "$source_dir" -B "$build_dir" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
-    cmake --build "$build_dir" --target linux-wallpaperengine --parallel "${WE_RE_BUILD_JOBS:-2}"
+    cmake --build "$build_dir" --target lovely --parallel "${WE_RE_BUILD_JOBS:-2}"
     ;;
   probe|probe-baseline)
     mode=$1

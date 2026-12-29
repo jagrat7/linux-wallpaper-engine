@@ -207,7 +207,7 @@ Unsupported container/section versions still reject the puppet and let the calle
 
 The helper pins GLM 1.0.1 (`0af55ccecd98d4e5a8d1fad7de25ba429d60e863`) under `dev/re/out/`; the submodule pins the renderer. Other development libraries already present on this machine are required by CMake; no system packages are installed by the helper. The CEF distribution is downloaded by the fork's CMake configuration into its build directory. Builds default to two jobs; `WE_RE_BUILD_JOBS` changes this.
 
-For development use, prepend `dev/re/out/renderer-build/output` to `PATH` when launching the app or its verification runner. This preserves the existing `linux-wallpaperengine` process interface and leaves the system installation available as a baseline.
+For development use, prepend `dev/re/out/renderer-build/output` to `PATH` when launching the app or its verification runner. This preserves the existing `lovely` process interface and leaves the system installation available as a baseline.
 
 `dev/maker/puppet-runtime.ts <fixture-directory> --morphs` captures nine scenes. Prepend the candidate executable's directory to `PATH` and set `WE_RE_RENDERER_LABEL` and `WE_RE_RENDERER_LIBRARY` to record the correct label and library hash. Use the isolated Xvfb environment from [prototype.md](prototype.md); both `WAYLAND_DISPLAY` and `HYPRLAND_INSTANCE_SIGNATURE` must be unset. The runner also requires visible fixture-colored pixels, so an unrelated nonblank frame does not pass.
 

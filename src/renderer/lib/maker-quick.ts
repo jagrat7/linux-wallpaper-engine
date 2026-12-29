@@ -123,7 +123,7 @@ export const QUICK_PRESETS = [
     controls: [
       slider('screendropscount', 'Amount', 1, 0, 2, 0.1),
       color('screendropscolor', 'Color'),
-      // linux-wallpaperengine plays particles no faster than their own rate
+      // Lovely plays particles no faster than their own rate
       slider('screendropsspeed', 'Speed', 1, 0, 1, 0.1),
     ],
   },

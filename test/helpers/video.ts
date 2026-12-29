@@ -52,7 +52,7 @@ export const writeFakeFrames = (
 ): void =>
   node(
     env,
-    'linux-wallpaperengine',
+    'lovely',
     `const fs = require('node:fs')
 const args = process.argv.slice(2)
 if (args[0] === '--help') { process.stdout.write(${JSON.stringify(help)}); process.exit() }

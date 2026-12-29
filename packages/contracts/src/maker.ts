@@ -1244,10 +1244,10 @@ export interface MakerInstall {
 export interface MakerSnapshot {
   /** Where Wallpaper Engine is installed. Null without it, when nothing can be made. */
   install: MakerInstall | null
-  /** Whether linux-wallpaperengine is installed, so previews can render. */
+  /** Whether Lovely is installed, so previews can render. */
   canRender: boolean
   /**
-   * Whether the installed linux-wallpaperengine can render off screen and stream its frames
+   * Whether the installed Lovely can render off screen and stream its frames
    * (`--headless --frame-stream`), so the preview plays live from `makerPreviewUrl`.
    */
   canStream: boolean

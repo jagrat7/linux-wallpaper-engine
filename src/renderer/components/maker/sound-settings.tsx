@@ -179,8 +179,7 @@ export function SoundSettings({
       )}
       {needsRenderer && !canPlayMedia && (
         <p className="text-warning px-1 pb-1 text-xs">
-          Your linux-wallpaperengine plays every file at once, from the start. Update it to hear
-          this as set.
+          Your Lovely plays every file at once, from the start. Update it to hear this as set.
         </p>
       )}
     </>

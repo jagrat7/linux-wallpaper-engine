@@ -164,7 +164,7 @@ export function MediaEditor({
             <EmptyState
               icon={MonitorOff}
               title="This page can’t be shown yet"
-              description="Web pages of your own need a newer linux-wallpaperengine. You can edit the project until then."
+              description="Web pages of your own need a newer Lovely. You can edit the project until then."
             />
           )}
         </div>

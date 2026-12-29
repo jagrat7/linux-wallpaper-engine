@@ -66,10 +66,15 @@ export interface BackendRequirements {
   since: string
 }
 
-/** An outside program that draws wallpapers on a screen, such as `linux-wallpaperengine`. */
+/** An outside program that draws wallpapers on a screen, such as `lovely`. */
 export interface Backend {
   /** The command looked up on PATH. */
   command: string
+  /**
+   * What `command` was called before it was renamed. The app only stops what an earlier
+   * version of it left running under this name, and removes that version's download.
+   */
+  formerCommand?: string
   label: string
   /** How to install it by hand, when the app has no install route on this machine. */
   docsUrl: string
@@ -88,10 +93,12 @@ export interface Backend {
 }
 
 export const WALLPAPER_ENGINE_BACKEND: Backend = {
-  command: 'linux-wallpaperengine',
-  label: 'linux-wallpaperengine',
+  command: 'lovely',
+  // Up to 1.5.0
+  formerCommand: 'linux-wallpaperengine',
+  label: 'Lovely',
   docsUrl:
-    'https://github.com/jagrat7/linux-wallpaper-engine/blob/main/docs/README.md#2-install-linux-wallpaperengine',
+    'https://github.com/jagrat7/linux-wallpaper-engine/blob/main/docs/README.md#2-install-lovely',
   // Our fork, with off-screen previews, camera shake and the maker's fixes that
   // upstream Almamu/linux-wallpaperengine lacks. Its releases bundle their libraries
   packages: { release: 'jagrat7/lovely' },
@@ -137,7 +144,7 @@ export const WALLPAPER_ENGINE_BACKEND: Backend = {
     ],
     // The fork's release this version of the app was released with. The app's
     // release workflow refuses to ship while it is behind the fork's latest
-    since: '1.5.0',
+    since: '1.5.1',
   },
 }
 
@@ -194,7 +201,7 @@ export const AWWW_BACKEND: Backend = {
 }
 
 /** Every renderer, by the backend it runs. */
-export const RENDERER_IDS = ['linux-wallpaperengine', 'swaybg', 'awww'] as const
+export const RENDERER_IDS = ['lovely', 'swaybg', 'awww'] as const
 export type RendererId = (typeof RENDERER_IDS)[number]
 
 /** The renderers the user can pick from for still images, best first. */
@@ -203,7 +210,7 @@ export type ImageRendererId = (typeof IMAGE_RENDERER_IDS)[number]
 
 /** The backend each renderer runs. */
 export const RENDERER_BACKENDS: Record<RendererId, Backend> = {
-  'linux-wallpaperengine': WALLPAPER_ENGINE_BACKEND,
+  lovely: WALLPAPER_ENGINE_BACKEND,
   swaybg: IMAGE_BACKEND,
   awww: AWWW_BACKEND,
 }
@@ -213,7 +220,7 @@ export const RENDERER_BACKENDS: Record<RendererId, Backend> = {
  * first one that works on this machine draws the kind.
  */
 export const KIND_RENDERERS: Record<WallpaperKind, readonly RendererId[]> = {
-  'wallpaper-engine': ['linux-wallpaperengine'],
+  'wallpaper-engine': ['lovely'],
   image: IMAGE_RENDERER_IDS,
   video: [],
 }

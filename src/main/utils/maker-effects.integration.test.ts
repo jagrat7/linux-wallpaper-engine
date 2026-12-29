@@ -30,7 +30,7 @@ import {
 } from './maker-project'
 import { TEX_FLAGS, encodeTex } from './tex'
 
-// Effects and layer materials as linux-wallpaperengine draws them, off screen and opt-in:
+// Effects and layer materials as Lovely draws them, off screen and opt-in:
 //   LWE_RENDER_TESTS=1 bun run test src/main/utils/maker-effects.integration.test.ts
 const assetsDir = path.join(
   os.homedir(),
@@ -39,7 +39,7 @@ const assetsDir = path.join(
 const canRender =
   process.env.LWE_RENDER_TESTS === '1' &&
   existsSync(assetsDir) &&
-  (await hostCommandExists('linux-wallpaperengine'))
+  (await hostCommandExists('lovely'))
 
 const WIDTH = 320
 const HEIGHT = 180
@@ -210,7 +210,7 @@ it('gives pictures that share a texture materials of their own only when they di
   expect(bindDocument(document).shape).not.toBe(shape)
 })
 
-describe.skipIf(!canRender)('materials in linux-wallpaperengine', () => {
+describe.skipIf(!canRender)('materials in Lovely', () => {
   const light = (x: number): MakerLayer => ({
     kind: 'light',
     id: 90,
@@ -397,7 +397,7 @@ describe.skipIf(!canRender)('materials in linux-wallpaperengine', () => {
   })
 })
 
-describe.skipIf(!canRender)('a project’s own effect in linux-wallpaperengine', () => {
+describe.skipIf(!canRender)('a project’s own effect in Lovely', () => {
   const frag = (body: string) => `uniform sampler2D g_Texture0; // {"hidden":true}
 uniform vec3 u_Color; // {"material":"color","label":"Color","type":"color","default":"0 0 1"}
 varying vec2 v_TexCoord;
@@ -474,7 +474,7 @@ void main() {
   })
 })
 
-describe.skipIf(!canRender)('effects in linux-wallpaperengine', () => {
+describe.skipIf(!canRender)('effects in Lovely', () => {
   it('refracts through a picked normal map, and not at all through a flat one', async () => {
     const document = withEffect('refraction', { texture_1: 'surface' })
     const plain = await draw('plain', newDocument('plain', WIDTH, HEIGHT))

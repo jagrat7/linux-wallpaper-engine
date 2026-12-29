@@ -181,11 +181,11 @@ const seed = async (app: TestApp) => {
 const live = (program: string) =>
   env.liveBackends().filter(({ commandLine }) => commandLine.startsWith(`${program} `))
 const daemons = () => live('awww-daemon')
-const engines = () => live('linux-wallpaperengine')
+const engines = () => live('lovely')
 const swaybgs = () => live('swaybg')
 
 /** Each screen a live backend of `program` draws, with what it shows. */
-const drawnBy = (program: 'swaybg' | 'linux-wallpaperengine') =>
+const drawnBy = (program: 'swaybg' | 'lovely') =>
   Object.fromEntries(
     program === 'swaybg'
       ? live(program).map(({ args }) => [args[1], args[3]])
@@ -269,7 +269,7 @@ const checkAgainst = async (model: Model, real: Real) => {
       Object.entries(awwwScreens()).filter(([, image]) => image !== '-'),
     )
     return {
-      engines: sortedEntries(drawnBy('linux-wallpaperengine')),
+      engines: sortedEntries(drawnBy('lovely')),
       swaybgs: sortedEntries(drawnBy('swaybg')),
       awww: sortedEntries(drawn),
       daemons: daemons().map(({ args }) => args),

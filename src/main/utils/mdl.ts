@@ -18,7 +18,7 @@ export interface MdlInfo {
   /** The box around it in its own units: its lowest X, Y and Z, then its highest. */
   bounds: number[]
   /**
-   * Whether linux-wallpaperengine takes it without `--check-model` to ask, as up to version 1.3.3:
+   * Whether Lovely takes it without `--check-model` to ask, as up to version 1.3.3:
    * a puppet up to version 23, or a 3D model of few enough formats.
    */
   drawable: boolean

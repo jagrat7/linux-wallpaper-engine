@@ -193,7 +193,7 @@ export function SettingDetails({
       )}
       {(type === 'usershortcut' || type === 'scenetexture') && !canPlayMedia && (
         <p className="text-warning px-1 py-1 text-xs">
-          Your linux-wallpaperengine doesn’t have this yet. Update it to use this setting.
+          Your Lovely doesn’t have this yet. Update it to use this setting.
         </p>
       )}
       {type === 'text' && (

@@ -155,14 +155,14 @@ export function EffectEditor({
   }
 
   const status = !canTest
-    ? 'Testing needs the app window and a linux-wallpaperengine that streams its frames.'
+    ? 'Testing needs the app window and a Lovely that streams its frames.'
     : !test
       ? 'Test the effect to see it here, with any shader errors.'
       : live.starting
         ? 'Starting preview…'
         : canReportErrors
           ? 'Running · No shader errors'
-          : 'Running · Shader errors need a newer linux-wallpaperengine'
+          : 'Running · Shader errors need a newer Lovely'
 
   return (
     <>

@@ -49,6 +49,6 @@ export const project: Project = {
     'section title': { text: 'Playback' },
     body: { text: 'Browse, manage, and apply your wallpapers.' },
     description: { text: 'Pause wallpapers while a window is fullscreen' },
-    log: { text: 'linux-wallpaperengine --screen-root DP-1 --fps 30' },
+    log: { text: 'lovely --screen-root DP-1 --fps 30' },
   },
 }

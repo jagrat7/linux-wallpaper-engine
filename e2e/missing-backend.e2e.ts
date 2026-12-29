@@ -3,7 +3,7 @@ import { SAMPLE_WALLPAPERS, detailsPanel, machineTest, openDetails } from './fix
 
 const [aurora] = SAMPLE_WALLPAPERS
 
-// No linux-wallpaperengine anywhere on PATH, as on a fresh install
+// No Lovely anywhere on PATH, as on a fresh install
 const test = machineTest({ noBackend: true })
 
 test('explains how to install a missing backend', async ({ screen, electron, machine }) => {
@@ -11,7 +11,7 @@ test('explains how to install a missing backend', async ({ screen, electron, mac
 
   // From the wallpaper's tile, and from its details
   await screen.getByRole('button', `Apply ${aurora.title}`).tap()
-  await expect(dialog.getByRole('heading', 'linux-wallpaperengine is missing')).toBeVisible()
+  await expect(dialog.getByRole('heading', 'Lovely is missing')).toBeVisible()
   await dialog.getByRole('button', 'Dismiss').tap()
   await expect(dialog).toBeHidden()
 
@@ -19,7 +19,7 @@ test('explains how to install a missing backend', async ({ screen, electron, mac
   await detailsPanel({ electron })
     .getByRole('button', /^Apply/)
     .tap()
-  await expect(dialog.getByRole('heading', 'linux-wallpaperengine is missing')).toBeVisible()
+  await expect(dialog.getByRole('heading', 'Lovely is missing')).toBeVisible()
   // Install where this host has a route (#186), else the install docs; never pressed here
   await expect(dialog.getByRole('button', /^(Install|How to install)$/)).toBeVisible()
   await dialog.getByRole('button', 'Dismiss').tap()

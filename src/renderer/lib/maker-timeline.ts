@@ -106,7 +106,7 @@ export function channels(
     if (layer.kind === 'group') return result
     add(layer, 'parallaxDepth', 'Parallax', layer.parallaxDepth ?? [1, 1])
     for (const { field, label } of MAKER_PARTICLE_VALUES) {
-      // linux-wallpaperengine plays particles no faster than their own rate
+      // Lovely plays particles no faster than their own rate
       const range = field === 'alpha' || field === 'rate' ? unit : { min: 0, step: 0.01 }
       add(layer, field, label, layer.overrides?.[field] ?? 1, range)
     }

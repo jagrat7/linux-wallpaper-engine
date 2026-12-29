@@ -18,7 +18,7 @@ const assetsDir = path.join(
 const canRender =
   process.env.LWE_RENDER_TESTS === '1' &&
   existsSync(assetsDir) &&
-  (await hostCommandExists('linux-wallpaperengine'))
+  (await hostCommandExists('lovely'))
 const encoders = canRender ? ((await ffmpegEncoders()) ?? []) : []
 
 const WIDTH = 160

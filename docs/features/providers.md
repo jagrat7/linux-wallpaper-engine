@@ -17,7 +17,7 @@ The Configure dialog of Wallhaven, dharmx, bjarneo and Local folders has a **Ren
 ## Sub-features
 
 - `providers.settings`: Settings → Providers lists every provider, installed ones first.
-- `providers.install`: with `linux-wallpaperengine` missing, Steam's row says it is not installed and has Install. Installing shows the phase, a bar when the package manager reports progress, and Cancel. Once installed, the button becomes Configure.
+- `providers.install`: with `lovely` missing, Steam's row says it is not installed and has Install. Installing shows the phase, a bar when the package manager reports progress, and Cancel. Once installed, the button becomes Configure.
 - `providers.install-failed`: a failed install's error shows under the name, and Install stays.
 - `providers.reinstall`: with a backend that does not start, the row says why and has Reinstall.
 - `providers.manual`: where the app has no install route, the button is How to install, with the reason.
@@ -41,11 +41,11 @@ The Configure dialog of Wallhaven, dharmx, bjarneo and Local folders has a **Ren
 - `pacman` exiting 1 (no repository has the package)
 - `pkexec` exiting 126
 - `nix` exiting 1
-- `paru` and `yay` that write their argv to a file, print `:: Resolving dependencies...`, `Cloning into ...` and `[ N%] Building CXX object` lines with a sleep between them, write a working `linux-wallpaperengine` (`echo Usage; exit 0`) into the fake bin, then print `(1/1) installing linux-wallpaperengine-git`
+- `paru` and `yay` that write their argv to a file, print `:: Resolving dependencies...`, `Cloning into ...` and `[ N%] Building CXX object` lines with a sleep between them, write a working `lovely` (`echo Usage; exit 0`) into the fake bin, then print `(1/1) installing lovely-git`
 
 Give the fake helper a marker file that makes it exit 1 after resolving, to test a failure. On Omarchy or Arch the route is `paru` (or `yay`), elevated.
 
-Steam's `linux-wallpaperengine` takes none of these: its Install downloads the latest release of our fork from GitHub into the app's userData (`backends/linux-wallpaperengine/`, ADR 0017), with no password, so its button has no tooltip. Its phases are `Resolving`, `Downloading` with a percentage, `Installing` while it unpacks, and `Verifying`. That reaches github.com; the steps below drive the package-manager route, so run them with a backend that has one, such as awww (Wallhaven → Configure → Renderer), or read the release route in `backend.test.ts`.
+Steam's `lovely` takes none of these: its Install downloads the latest release of our fork from GitHub into the app's userData (`backends/lovely/`, ADR 0017), with no password, so its button has no tooltip. Its phases are `Resolving`, `Downloading` with a percentage, `Installing` while it unpacks, and `Verifying`. That reaches github.com; the steps below drive the package-manager route, so run them with a backend that has one, such as awww (Wallhaven → Configure → Renderer), or read the release route in `backend.test.ts`.
 
 You also need a temporary `HOME` holding a fake Steam library. Under `$HOME/.local/share/Steam/steamapps/`:
 
@@ -56,12 +56,12 @@ Each needs a `project.json` with a `title`, and a `preview.jpg`. Launch with `HO
 
 Scope every click with `--within "#providers"`, because the bottom bar has an `Installed` button.
 
-- **Missing.** `$LWE drive snapshot --css "#providers"` shows `Steam Wallpaper Engine linux-wallpaperengine is not installed` and `button "Install"`. Hovering it shows the tooltip `You'll be asked for your password`.
-- **Install.** Click `Install`. The snapshot shows `status "Downloading"`, then `status "Building 20%"` and onward, with `button "Cancel"`. `$LWE drive wait --role button --name "Configure Steam Wallpaper Engine" --within "#providers"` waits for the end. The helper's argv is `-S --noconfirm --sudo pkexec --skipreview --removemake linux-wallpaperengine-git`.
-- **Configure.** Click `Configure Steam Wallpaper Engine`. `$LWE drive snapshot --css "[role=dialog]"` shows `dialog "Steam Wallpaper Engine"` with `code: linux-wallpaperengine`, `img "Installed"` and `Wallpapers N`.
+- **Missing.** `$LWE drive snapshot --css "#providers"` shows `Steam Wallpaper Engine Lovely is not installed` and `button "Install"`. Hovering it shows the tooltip `You'll be asked for your password`.
+- **Install.** Click `Install`. The snapshot shows `status "Downloading"`, then `status "Building 20%"` and onward, with `button "Cancel"`. `$LWE drive wait --role button --name "Configure Steam Wallpaper Engine" --within "#providers"` waits for the end. The helper's argv is `-S --noconfirm --sudo pkexec --skipreview --removemake lovely-git`.
+- **Configure.** Click `Configure Steam Wallpaper Engine`. `$LWE drive snapshot --css "[role=dialog]"` shows `dialog "Steam Wallpaper Engine"` with `code: Lovely`, `img "Installed"` and `Wallpapers N`.
 - **Cancel.** Delete the fake backend, wait 5 s, then `reload`. Click `Install`, then `Cancel` while building: the row is back to `Install`, and `pgrep -af <fake bin>/paru` finds nothing.
 - **Failed.** Create the failure marker, then click `Install`. The row shows `paru exited with code 1: ==> ERROR: ...` under the name.
-- **Broken.** Write a fake backend that prints `error while loading shared libraries: ...` to stderr and exits 127. Wait 5 s, then `reload`. The row says `linux-wallpaperengine does not start: ...` and has `button "Reinstall"`, whose argv adds `--rebuild`.
+- **Broken.** Write a fake backend that prints `error while loading shared libraries: ...` to stderr and exits 127. Wait 5 s, then `reload`. The row says `Lovely does not start: ...` and has `button "Reinstall"`, whose argv adds `--rebuild`.
 - **swaybg.** With no `swaybg` on `PATH`, Wallhaven, dharmx, bjarneo and Local folders each say `swaybg is not installed` with `Install`. On Arch the route is `pkexec pacman -S`; fake `pacman` to answer `-Si swaybg` with exit 0, print pacman's `resolving dependencies...`, `:: Retrieving packages...` and `(1/1) installing swaybg` lines, and write a working fake `swaybg`. Fake `pkexec` to run only programs from the fake bin. Install from one row: all four show the phase, then `Configure`. The fake `pkexec` gets `pacman -S --noconfirm --color never swaybg`.
 - **Local folders.** Open `#/settings?configure=local` and add folders as in `local-folders.md`. The dialog lists each folder, truncated from the left, with `Remove <path>`. Removing one drops the wallpaper count and leaves the files.
 - **Unavailable.** With an empty `HOME`, Steam's row and Configure's alert say `No Steam library with Wallpaper Engine wallpapers was found`. The library's empty state has a `Providers` button that opens `#/settings`.

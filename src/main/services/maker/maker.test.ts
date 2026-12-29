@@ -89,7 +89,7 @@ describe('MakerService', () => {
 
     writeFakeFfmpeg(env)
     expect((await app.run(maker.snapshot)).videoFormats).toEqual(['mp4_h264', 'gif', 'png'])
-    const engine = fs.readFileSync(path.join(env.bin.binDir, 'linux-wallpaperengine'))
+    const engine = fs.readFileSync(path.join(env.bin.binDir, 'lovely'))
     writeFakeFrames(env, { help: BACKEND_HELP.engine })
     try {
       const file = path.join(folder, 'Dusk.mp4')
@@ -102,7 +102,7 @@ describe('MakerService', () => {
       expect(fs.readdirSync(folder)).toEqual(['Dusk.mp4'])
       expect(await failure(maker.renderVideo({ ...input, id: 'wpx-gone' }))).not.toBe('')
     } finally {
-      fs.writeFileSync(path.join(env.bin.binDir, 'linux-wallpaperengine'), engine)
+      fs.writeFileSync(path.join(env.bin.binDir, 'lovely'), engine)
     }
   })
 
@@ -423,7 +423,7 @@ describe('MakerService', () => {
       app.run(maker.mutate({ kind: 'addModel', id: ID, path: file, model }))
     const read = (file: string) => fs.readFileSync(path.join(project, file))
     const json = (file: string) => JSON.parse(read(file).toString())
-    const engine = path.join(env.bin.binDir, 'linux-wallpaperengine')
+    const engine = path.join(env.bin.binDir, 'lovely')
     /** Runs `use` with the engine as up to 1.4.0, which can't say whether it draws a model. */
     const onOlderEngine = async <A>(use: () => Promise<A>): Promise<A> => {
       const current = fs.readFileSync(engine, 'utf8')
@@ -682,7 +682,7 @@ describe('MakerService', () => {
         expect((await app.run(maker.snapshot)).canAnimateModels).toBe(true)
         expect(await add(flat)).toEqual({
           success: false,
-          error: 'linux-wallpaperengine can’t draw this model: unsupported vertex layout',
+          error: 'Lovely can’t draw this model: unsupported vertex layout',
         })
         upgrade('echo puppet; exit 0')
         expect(await add(flat)).toMatchObject({ error: expect.stringMatching(/as a 3D model/) })
@@ -713,11 +713,7 @@ describe('MakerService', () => {
         ['lost.mdl', puppetMdl('materials/lost.json', 64), /needs materials\/lost\.json/],
         ['away.mdl', puppetMdl('../../secret.json', 64), /outside its project/],
         ['odd.mdl', squareMdl('materials/models/odd.json', 2), /needs shaders\/its_own\.vert/],
-        [
-          'bare.mdl',
-          squareMdl('materials/background.json', 2, 0x9),
-          /takes a newer linux-wallpaperengine/,
-        ],
+        ['bare.mdl', squareMdl('materials/background.json', 2, 0x9), /takes a newer Lovely/],
         // The new project's own picture has these names
         ['same.mdl', squareMdl('materials/background.json', 2), /already has a different/],
       ]

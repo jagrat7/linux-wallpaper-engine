@@ -61,7 +61,7 @@ export interface ParticleElementType {
   needs?: readonly string[]
   /** Only for a system that another one's particles set off, in one of these ways. */
   child?: readonly string[]
-  /** linux-wallpaperengine draws it from the version that lists `particle-elements`. */
+  /** Lovely draws it from the version that lists `particle-elements`. */
   recent?: boolean
 }
 

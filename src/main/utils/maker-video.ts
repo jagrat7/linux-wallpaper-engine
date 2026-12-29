@@ -242,7 +242,7 @@ export async function renderVideo({
     // After its exit, once everything it said has arrived
     const encoded = new Promise<number | null>((resolve) => encoder.once('close', resolve))
     const renderer = hostSpawn(
-      'linux-wallpaperengine',
+      'lovely',
       [
         '--headless',
         // Each frame is drawn as soon as the last one is taken; LWE_FIXEDSTEP keeps the time
@@ -325,9 +325,7 @@ export async function renderVideo({
     }
     if (failure) throw failure
     if (!fixedClock) {
-      throw new Error(
-        'This linux-wallpaperengine cannot draw at an exact frame rate. Update it in Settings.',
-      )
+      throw new Error('This Lovely cannot draw at an exact frame rate. Update it in Settings.')
     }
 
     const file = await freePath(folder, name, extension ? `.${extension}` : ' frames')

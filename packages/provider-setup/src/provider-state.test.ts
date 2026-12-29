@@ -37,7 +37,7 @@ const steamWith = (state: BackendState): ProviderSnapshot => ({
 const route: InstallRoute = {
   method: 'aur',
   tool: 'yay',
-  package: 'linux-wallpaperengine-git',
+  package: 'lovely-git',
   elevated: true,
 }
 const install = (state: BackendInstall['state']): BackendInstall => ({
@@ -95,13 +95,13 @@ describe('providerProblem', () => {
 
   it('names the missing backend first', () => {
     expect(providerProblem(steam(false, { state: 'unavailable', message: 'No library' }))).toBe(
-      'linux-wallpaperengine is not installed',
+      'Lovely is not installed',
     )
   })
 
   it('says a broken backend does not start', () => {
     expect(providerProblem(steamWith({ installed: true, broken: 'it crashed (SIGSEGV)' }))).toBe(
-      'linux-wallpaperengine does not start: it crashed (SIGSEGV)',
+      'Lovely does not start: it crashed (SIGSEGV)',
     )
   })
 
@@ -164,7 +164,7 @@ describe('providerSetup', () => {
 const anyRoute = fc.record({
   method: fc.constantFrom('pacman', 'aur', 'nix'),
   tool: fc.constantFrom('pacman', 'paru', 'yay', 'nix'),
-  package: fc.constant('linux-wallpaperengine-git'),
+  package: fc.constant('lovely-git'),
   elevated: fc.boolean(),
 }) as fc.Arbitrary<InstallRoute>
 
@@ -232,9 +232,9 @@ describe('for any backend state', () => {
         expect(providerState(snapshot)).toBe(needsWork ? 'needs-backend' : 'installed')
         expect(providerProblem(snapshot)).toBe(
           !state.installed
-            ? 'linux-wallpaperengine is not installed'
+            ? 'Lovely is not installed'
             : state.broken
-              ? `linux-wallpaperengine does not start: ${state.broken}`
+              ? `Lovely does not start: ${state.broken}`
               : state.unusable,
         )
       }),

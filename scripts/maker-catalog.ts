@@ -4,7 +4,7 @@
 //   bun scripts/maker-catalog.ts [--assets <wallpaper_engine/assets>]
 //
 // `support` per effect comes from scripts/maker-support.json, which dev/maker/sweep.ts writes
-// after rendering every effect once with linux-wallpaperengine.
+// after rendering every effect once with Lovely.
 
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'

@@ -156,8 +156,8 @@ export function ParticleEditor({
       </div>
       {!canDraw && (
         <p className="text-muted-foreground px-1 text-xs">
-          Your version of linux-wallpaperengine draws only some elements, so Add leaves the rest
-          out, and it ignores some settings. Update it to use them all.
+          Your version of Lovely draws only some elements, so Add leaves the rest out, and it
+          ignores some settings. Update it to use them all.
         </p>
       )}
       {at.length === 0 && layer.preset !== CUSTOM_PARTICLES && (

@@ -9,7 +9,7 @@ import { hostCommandExists, hostExecFileAsync } from './host'
 import { buildProject, newDocument, renderProject, writeProject } from './maker-project'
 import { solidTex, videoTexHeader } from './tex'
 
-// Videos, fonts and pictures of the user's own, drawn by the installed linux-wallpaperengine:
+// Videos, fonts and pictures of the user's own, drawn by the installed Lovely:
 //   LWE_RENDER_TESTS=1 bun run test src/main/utils/maker-media.integration.test.ts
 const assetsDir = path.join(
   os.homedir(),
@@ -18,9 +18,9 @@ const assetsDir = path.join(
 const canRender =
   process.env.LWE_RENDER_TESTS === '1' &&
   existsSync(assetsDir) &&
-  (await hostCommandExists('linux-wallpaperengine')) &&
+  (await hostCommandExists('lovely')) &&
   (await hostCommandExists('ffmpeg'))
-const help = canRender ? (await hostExecFileAsync('linux-wallpaperengine', ['--help'])).stdout : ''
+const help = canRender ? (await hostExecFileAsync('lovely', ['--help'])).stdout : ''
 
 const WIDTH = 320
 const HEIGHT = 180

@@ -89,7 +89,7 @@ export const MakerEffectProperty = Schema.Union([
 export type MakerEffectProperty = typeof MakerEffectProperty.Type
 
 /**
- * What linux-wallpaperengine drew for a built-in effect or particle preset on its own with
+ * What Lovely drew for a built-in effect or particle preset on its own with
  * default settings: a visible change, no visible change, or a blank or failed frame.
  */
 export const MAKER_EFFECT_SUPPORT = ['works', 'neutral', 'broken'] as const

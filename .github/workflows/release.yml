@@ -133,9 +133,9 @@ jobs:
             exit 1
           fi
           # The flake packages the same release for NixOS
-          nix="$(sed -n 's/^  version = "\([^"]*\)";$/\1/p' distro/nix/linux-wallpaperengine.nix)"
+          nix="$(sed -n 's/^  version = "\([^"]*\)";$/\1/p' distro/nix/lovely.nix)"
           if [[ "$nix" != "$since" ]]; then
-            echo "::error::distro/nix/linux-wallpaperengine.nix packages $repo ${nix:-?}, not $since. Set its version and hash to $since's."
+            echo "::error::distro/nix/lovely.nix packages $repo ${nix:-?}, not $since. Set its version and hash to $since's."
             exit 1
           fi
           echo "Renderer: $repo $since, its latest release"
@@ -156,7 +156,7 @@ jobs:
       ref: ${{ github.sha }}
       version: ${{ needs.version.outputs.version }}
 
-  # The Wallpaper Engine renderer against the real linux-wallpaperengine
+  # The Wallpaper Engine renderer against the real Lovely
   backend:
     name: Real backend tests
     needs: version

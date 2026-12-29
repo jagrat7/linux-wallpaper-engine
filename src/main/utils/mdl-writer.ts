@@ -156,7 +156,7 @@ const clipBytes = ({ id, name, mode, fps, frames, tracks }: ModelClip) =>
 
 /**
  * A model file. One without bones is version 19, the last whose several meshes every version of
- * linux-wallpaperengine draws; one with bones is version 23, as the 2.8.52 compiler writes it.
+ * Lovely draws; one with bones is version 23, as the 2.8.52 compiler writes it.
  */
 export function writeMdl({ meshes, bones = [], clips = [], puppet = false }: ModelData): Buffer {
   const skinned = bones.length > 0
