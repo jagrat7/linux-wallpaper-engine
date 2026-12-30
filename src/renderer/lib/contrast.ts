@@ -128,3 +128,45 @@ export function contrast(a: Color, b: Color): number {
   const [low, high] = [luminance(a), luminance(b)].toSorted((x, y) => x - y)
   return (high + 0.05) / (low + 0.05)
 }
+
+const WHITE: Color = { r: 1, g: 1, b: 1, alpha: 1 }
+const BLACK: Color = { r: 0, g: 0, b: 0, alpha: 1 }
+
+/** White or black, whichever reads better on `surface`. */
+export const strongestOn = (surface: Color): Color =>
+  contrast(WHITE, surface) >= contrast(BLACK, surface) ? WHITE : BLACK
+
+/** The other one of white and black. */
+export const opposite = (strongest: Color): Color => (strongest.r === 1 ? BLACK : WHITE)
+
+/** `color` at another OKLCH lightness, with less chroma where the screen has no such colour. */
+function atLightness(color: Color, l: number): Color {
+  const { c, h } = toOklch(color)
+  const shows = (chroma: number) =>
+    oklchToLinear({ l, c: chroma, h, alpha: 1 }).every((v) => v >= -1e-4 && v <= 1.0001)
+  let [low, high] = [0, c]
+  if (shows(c)) low = c
+  else
+    for (let step = 0; step < 16; step++) {
+      const middle = (low + high) / 2
+      if (shows(middle)) low = middle
+      else high = middle
+    }
+  return fromOklch({ l, c: low, h, alpha: 1 })
+}
+
+/**
+ * `color` itself when it `passes`, or else the nearest lightness of it towards `end` that does, so
+ * a theme keeps its hues. `end` when none does.
+ */
+export function movedUntil(color: Color, end: Color, passes: (color: Color) => boolean): Color {
+  if (passes(color)) return color
+  let [failing, passing] = [toOklch(color).l, toOklch(end).l]
+  if (!passes(atLightness(color, passing))) return end
+  for (let step = 0; step < 16; step++) {
+    const middle = (failing + passing) / 2
+    if (passes(atLightness(color, middle))) passing = middle
+    else failing = middle
+  }
+  return atLightness(color, passing)
+}

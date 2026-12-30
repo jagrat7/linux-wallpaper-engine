@@ -5,10 +5,14 @@ export interface StaticFrame {
   url: string
   /** Whether the source moves, so that swapping it in plays something. */
   animated: boolean
+  /** The picture in SAMPLE_SIZE by SAMPLE_SIZE RGBA pixels. Null when it could not be read. */
+  pixels: Uint8ClampedArray | null
   madeAt: number
 }
 
 const SHORT_SIDE = 512
+// Each pixel stands for about as much of the page as the page's background is blurred by
+const SAMPLE_SIZE = 32
 const MAX_FRAMES = 300
 const MAX_AGE_MS = 5 * 60_000
 const MAX_DECODES = 4
@@ -29,6 +33,16 @@ async function inDecodeTurn<T>(signal: AbortSignal, decode: () => Promise<T>): P
     if (next) next()
     else decoding -= 1
   }
+}
+
+function samplePixels(picture: OffscreenCanvas): Uint8ClampedArray | null {
+  const context = new OffscreenCanvas(SAMPLE_SIZE, SAMPLE_SIZE).getContext('2d', {
+    willReadFrequently: true,
+  })
+  if (!context) return null
+  context.imageSmoothingQuality = 'high'
+  context.drawImage(picture, 0, 0, SAMPLE_SIZE, SAMPLE_SIZE)
+  return context.getImageData(0, 0, SAMPLE_SIZE, SAMPLE_SIZE).data
 }
 
 async function makeFrame(src: string, signal: AbortSignal): Promise<Omit<StaticFrame, 'madeAt'>> {
@@ -55,7 +69,11 @@ async function makeFrame(src: string, signal: AbortSignal): Promise<Omit<StaticF
 
       const webp = await canvas.convertToBlob({ type: 'image/webp', quality: 0.8 })
       const base64 = new Uint8Array(await webp.arrayBuffer()).toBase64()
-      return { url: `data:image/webp;base64,${base64}`, animated }
+      return {
+        url: `data:image/webp;base64,${base64}`,
+        animated,
+        pixels: samplePixels(canvas),
+      }
     } finally {
       decoder.close()
     }
@@ -87,7 +105,7 @@ export function useStaticFrame(src: string | null): StaticFrame | null {
 
     const controller = new AbortController()
     void makeFrame(src, controller.signal)
-      .catch(() => ({ url: src, animated: false }))
+      .catch(() => ({ url: src, animated: false, pixels: null }))
       .then((made) => {
         if (controller.signal.aborted) return
         const next = { ...made, madeAt: Date.now() }

@@ -52,7 +52,7 @@ green = "#4a2fd0"
         primary: '#3264eb',
         primaryForeground: '#fafafa',
         accent: '#d0d0d0',
-        mutedForeground: '#9e9e9e',
+        mutedForeground: '#757575',
         sidebar: '#fafafa',
         sidebarForeground: '#212121',
         sidebarAccent: '#d0d0d0',

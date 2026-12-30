@@ -2,7 +2,9 @@ import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vite-plus/test'
 import { THEME_OPTIONS, type SystemThemePalette } from '@wallpaperx/contracts/theme'
+// oxlint-disable-next-line local/no-server-deep-imports -- the palettes as the app reads them
 import { parseHyprlandTheme } from '../../main/services/system-theme/providers/hyprland'
+// oxlint-disable-next-line local/no-server-deep-imports -- the palettes as the app reads them
 import { parseOmarchyTheme } from '../../main/services/system-theme/providers/omarchy'
 import { contrast, layer, parseColor, type Color } from './contrast'
 import { PAGE_VEIL, readableTheme, wallpaperOpacity, type ThemeTokens } from './readable-theme'
@@ -223,7 +225,7 @@ const solidity = (utility: string) => {
 }
 
 /** Each pair of text and surface in `theme` that is under its limit. */
-function unreadable(theme: ThemeTokens): string[] {
+function unreadable(theme: ThemeTokens, fieldFill: number): string[] {
   const resolve = (name: string): Color => {
     let value = theme[name]
     for (let depth = 0; depth < 8 && value?.includes('var('); depth++)
@@ -297,6 +299,7 @@ function unreadable(theme: ThemeTokens): string[] {
       ['foreground', 0.1],
       ['accent', 0.4],
       ['accent', 0.6],
+      ['accent', 1],
       ['primary', 0.1],
     ] as const)
       check(
@@ -314,13 +317,13 @@ function unreadable(theme: ThemeTokens): string[] {
         on('accent', surface, opacity),
         7,
       )
-    // A field filled with `dark:bg-input/30`, and its placeholder
+    // In a field, and its placeholder
     for (const name of ['foreground', 'muted-foreground'])
       check(
         `text-${name}`,
         utility('text', name),
         `a field, ${where}`,
-        on('input', surface, 0.3),
+        on('input', surface, fieldFill),
         7,
       )
     for (const name of ['input', 'ring'])
@@ -348,6 +351,8 @@ function unreadable(theme: ThemeTokens): string[] {
 
 describe('every theme is readable', () => {
   it.each(Object.keys(themes))('%s', (name) => {
-    expect(unreadable(themes[name]())).toEqual([])
+    // `dark:bg-input/30` is for a page with the `dark` class, which Steam's has not
+    const fieldFill = /dark|dim|tokyo|hyprland/.test(name) ? 0.3 : 0
+    expect(unreadable(themes[name](), fieldFill)).toEqual([])
   })
 })

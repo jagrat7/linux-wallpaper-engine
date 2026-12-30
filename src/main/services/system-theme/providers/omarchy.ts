@@ -37,8 +37,9 @@ export const parseOmarchyTheme = (source: string): SystemThemePalette | null => 
     colors.selection_foreground ?? colors.bright_foreground ?? colors.color15 ?? colors.foreground
   const surface =
     colors.lighter_background ?? colors.color0 ?? colors.dark_background ?? colors.background
+  // Not `muted`, which is a colour for borders and is close to the background
   const mutedForeground =
-    colors.muted ?? colors.dark_foreground ?? colors.color7 ?? colors.color8 ?? colors.foreground
+    colors.dark_foreground ?? colors.color7 ?? colors.color8 ?? colors.foreground
   return {
     background: colors.background,
     foreground: colors.foreground,
