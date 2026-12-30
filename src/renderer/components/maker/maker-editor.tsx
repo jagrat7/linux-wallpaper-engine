@@ -614,7 +614,7 @@ export function MakerEditor({
               {/* Held still while a picture is added, since the document it comes back in replaces this one */}
               <div
                 ref={sidebar}
-                className="flex h-full min-h-0 flex-col [--muted-foreground:color-mix(in_oklab,var(--foreground)_65%,var(--background))]"
+                className="flex h-full min-h-0 flex-col"
                 inert={addingImage}
               >
                 <header

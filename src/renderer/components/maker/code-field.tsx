@@ -29,14 +29,14 @@ import { tags } from '@lezer/highlight'
 const colors = HighlightStyle.define([
   {
     tag: [tags.keyword, tags.modifier, tags.operatorKeyword],
-    class: 'text-violet-700 dark:text-violet-300',
+    class: 'text-violet-700 dark:text-violet-300 in-[.steam]:text-violet-300',
   },
-  { tag: [tags.string, tags.regexp], class: 'text-emerald-700 dark:text-emerald-300' },
-  { tag: [tags.number, tags.bool, tags.null], class: 'text-orange-700 dark:text-orange-300' },
+  { tag: [tags.string, tags.regexp], class: 'text-success' },
+  { tag: [tags.number, tags.bool, tags.null], class: 'text-warning' },
   { tag: tags.comment, class: 'text-muted-foreground italic' },
   {
     tag: [tags.function(tags.variableName), tags.function(tags.propertyName), tags.className],
-    class: 'text-blue-700 dark:text-blue-300',
+    class: 'text-primary',
   },
 ])
 
