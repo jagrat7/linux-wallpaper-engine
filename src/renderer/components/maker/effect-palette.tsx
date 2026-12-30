@@ -17,6 +17,7 @@ import {
   makerEffectSummary,
   searchMakerEffects,
 } from '@/lib/maker'
+import { TextureContext } from '@/hooks/use-mask-painting'
 import { EffectIcon } from './effect-icons'
 import { OwnEffectsContext } from './own-effects'
 
@@ -72,6 +73,7 @@ export function EffectPalette({ onAdd, onClose }: EffectPaletteProps) {
   const searching = query.trim() !== ''
   // A search shows its matches as one grid, best first; otherwise the catalog's groups
   const { effects: own, open } = use(OwnEffectsContext)
+  const { canPaint } = use(TextureContext)
   const groups = searching
     ? [{ group: null, effects: searchMakerEffects(query, own) }]
     : [{ group: 'This project', effects: own }, ...MAKER_EFFECT_GROUPS]
@@ -206,7 +208,7 @@ export function EffectPalette({ onAdd, onClose }: EffectPaletteProps) {
           {listed.map((effect) => (
             <span key={effect.id} id={`${descriptionId}-${effect.id}`}>
               {makerEffectSummary(effect)}
-              {effectNote(effect.id) && ` ${effectNote(effect.id)}.`}
+              {effectNote(effect.id, canPaint) && ` ${effectNote(effect.id, canPaint)}.`}
             </span>
           ))}
         </div>
@@ -226,7 +228,7 @@ export function EffectPalette({ onAdd, onClose }: EffectPaletteProps) {
             <p className="text-muted-foreground line-clamp-2 leading-4">
               {makerEffectSummary(shown)}
             </p>
-            <p className="truncate leading-4">{effectNote(shown.id)}</p>
+            <p className="truncate leading-4">{effectNote(shown.id, canPaint)}</p>
           </>
         ) : (
           <p className="text-muted-foreground">Point at an effect to see what it does</p>
