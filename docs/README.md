@@ -150,7 +150,7 @@ Then simply consume the package:
 
 <br />
 
-- **Create:** Build your own wallpapers from a picture (including layered `.psd` files), a video, an animated GIF, a web page, or a blank 2D or 3D scene. Add layers, effects, text, particles, sound, puppets with bones and motions, and painted masks, or render a scene to a video file with `ffmpeg`. You can also open any installed wallpaper as a copy to edit it with **Edit a copy in Create**. Create requires Wallpaper Engine installed through Steam, because it uses its effects and saves projects in its folder.
+- **Create:** Build your own wallpapers from a picture (including layered `.psd` files), a video, an animated GIF, a web page, or a blank 2D or 3D scene. Add layers, effects, text, particles, sound, puppets with bones and motions, and painted masks, or render a scene to a video file with `ffmpeg`. You can also open a Workshop wallpaper as a copy and edit that, and the original stays as it is. Create requires Wallpaper Engine installed through Steam, because it uses its effects and saves projects in its folder.
 
 <br />
 
@@ -160,7 +160,7 @@ Then simply consume the package:
 
 <br />
 
-- **Compatibility/Errors tracking** — You can manually tag the wallpapers as compatible or not from the settings or run the compatibility scanner to bulk-tag them, it's not 100% accurate but it will get you close. You can filter out wallpapers with errors or compatibility issues so you don't see them in the gallery.
+- **Compatibility/Errors tracking:** You can manually tag the wallpapers as compatible or not from the settings or run the compatibility scanner to bulk-tag them, it's not 100% accurate but it will get you close. You can filter out wallpapers with errors or compatibility issues so you don't see them in the gallery.
 
 ![Compatibility Tag](comp-tag.png)
 ![Compatibility Scanner](comp-scan.png)
@@ -174,14 +174,14 @@ Then simply consume the package:
 
 <br />
 
-- **Theming** — Choose from Light, Dark, Steam, Hard Light, or System themes
+- **Theming:** Choose from Light, Dark, Steam, Hard Light, or System themes
 ![Theming](dark.png)
 ![Theming](steam.png)
 ![Theming](light-mode.png)
 
 <br />
 
-- **Settings** — Comprehensive options to tailor the application to your needs:
+- **Settings:** Comprehensive options to tailor the application to your needs:
   
 ![Settings](settings.png)
 
