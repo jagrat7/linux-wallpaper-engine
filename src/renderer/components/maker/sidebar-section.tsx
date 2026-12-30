@@ -19,7 +19,7 @@ export const HANDLE =
   'bg-border/65 hover:bg-primary/50 data-[separator=active]:bg-primary transition-colors'
 
 /** How a section's title reads: small, bold capitals. */
-export const SECTION_TITLE = 'text-foreground/85 text-xs font-semibold tracking-wide uppercase'
+export const SECTION_TITLE = 'text-foreground text-xs font-semibold tracking-wide uppercase'
 
 /** Lets the editor unfold a section. */
 export interface SectionHandle {

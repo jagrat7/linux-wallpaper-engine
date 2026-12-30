@@ -78,12 +78,17 @@ export function LicensesDialog() {
                     type="button"
                     aria-expanded={isExpanded}
                     onClick={() => setExpanded(isExpanded ? null : id)}
-                    className="hover:bg-accent/50 flex w-full items-center gap-2 px-3 py-2 text-left text-sm transition-colors"
+                    className="group/package hover:bg-accent/50 flex w-full items-center gap-2 px-3 py-2 text-left text-sm transition-colors"
                   >
                     <span className="min-w-0 flex-1 truncate">
-                      {name} <span className="text-muted-foreground">{version}</span>
+                      {name}{' '}
+                      <span className="text-muted-foreground group-hover/package:text-foreground">
+                        {version}
+                      </span>
                     </span>
-                    <span className="text-muted-foreground shrink-0 text-xs">{license}</span>
+                    <span className="text-muted-foreground group-hover/package:text-foreground shrink-0 text-xs">
+                      {license}
+                    </span>
                     <ChevronDown
                       className={cn(
                         'text-muted-foreground size-3.5 shrink-0 transition-transform',

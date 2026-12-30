@@ -78,7 +78,7 @@ export function PartRow({
           />
         )}
         {tag && (
-          <span className="text-muted-foreground ml-auto max-w-[45%] shrink-0 truncate pr-1 text-[11px]">
+          <span className="text-muted-foreground group-hover:text-foreground group-data-selected:text-foreground ml-auto max-w-[45%] shrink-0 truncate pr-1 text-[11px]">
             {tag}
           </span>
         )}

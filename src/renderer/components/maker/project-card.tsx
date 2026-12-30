@@ -61,7 +61,7 @@ export function ProjectCard({
             />
           )}
           {onDesktop && (
-            <span className="bg-background/85 absolute top-2 left-2 flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium shadow-sm backdrop-blur">
+            <span className="bg-background/91 absolute top-2 left-2 flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium shadow-sm backdrop-blur">
               <Monitor className="text-primary size-3" aria-hidden />
               On desktop
             </span>

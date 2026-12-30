@@ -20,10 +20,7 @@ export function ScanReminderBanner() {
     >
       <span className="font-medium">Recommended:</span> Scan your wallpapers for Linux
       compatibility.{' '}
-      <Link
-        to="/settings"
-        className={`font-medium underline underline-offset-2 transition-colors ${reminderBannerLinkClass.warning}`}
-      >
+      <Link to="/settings" className={reminderBannerLinkClass}>
         Go to Settings
       </Link>
     </ReminderBanner>

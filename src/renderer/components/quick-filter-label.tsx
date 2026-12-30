@@ -32,7 +32,7 @@ export function QuickFilterLabel({ filter, dot }: QuickFilterLabelProps) {
   if (isTagField(field))
     return (
       <>
-        <span aria-hidden className="-mr-1 opacity-60">
+        <span aria-hidden className="-mr-1">
           #
         </span>
         {label}

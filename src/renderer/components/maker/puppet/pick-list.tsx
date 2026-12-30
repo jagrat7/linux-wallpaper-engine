@@ -22,7 +22,7 @@ export function PickList({
           onClick={() => onPick(id)}
           style={{ paddingLeft: `${0.5 + Math.min(depth, 8) * 0.75}rem` }}
           className={cn(
-            'hover:bg-accent focus-visible:ring-ring/50 flex h-7 min-w-0 items-center gap-2 rounded-md pr-2 text-left text-xs outline-none focus-visible:ring-2',
+            'group/pick hover:bg-accent focus-visible:ring-ring/50 flex h-7 min-w-0 items-center gap-2 rounded-md pr-2 text-left text-xs outline-none focus-visible:ring-2',
             id === picked && 'bg-accent font-medium',
           )}
         >
@@ -34,7 +34,11 @@ export function PickList({
             />
           )}
           <span className="min-w-0 flex-1 truncate">{name}</span>
-          {note && <span className="text-muted-foreground shrink-0">{note}</span>}
+          {note && (
+            <span className="text-muted-foreground group-hover/pick:text-foreground group-aria-selected/pick:text-foreground shrink-0">
+              {note}
+            </span>
+          )}
         </button>
       ))}
     </div>

@@ -57,7 +57,7 @@ import {
 const MENU =
   'bg-popover text-popover-foreground scrollbar-styled z-50 min-w-48 max-h-(--radix-context-menu-content-available-height) overflow-y-auto rounded-md border p-1 shadow-lg'
 const ITEM =
-  'focus:bg-accent focus:text-accent-foreground data-[state=open]:bg-accent flex cursor-default items-center gap-2 rounded-sm px-2 py-1.5 text-sm outline-hidden select-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50 [&_svg]:size-4 [&_svg]:shrink-0'
+  'group/item focus:bg-accent focus:text-accent-foreground data-[state=open]:bg-accent flex cursor-default items-center gap-2 rounded-sm px-2 py-1.5 text-sm outline-hidden select-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50 [&_svg]:size-4 [&_svg]:shrink-0'
 const RULE = 'bg-border -mx-1 my-1 h-px'
 
 /** One clipboard per project. The rows, menu and keyboard use the same selection rules. */
@@ -308,7 +308,10 @@ export function LayerMenu({
           <Menu.Separator className={RULE} />
           <Menu.Item className={ITEM} onSelect={() => actions.duplicate(layer)}>
             <CopyPlus />
-            Duplicate <span className="text-muted-foreground ml-auto text-xs">Ctrl+D</span>
+            Duplicate{' '}
+            <span className="text-muted-foreground group-focus/item:text-accent-foreground ml-auto text-xs">
+              Ctrl+D
+            </span>
           </Menu.Item>
           <Menu.Item className={ITEM} onSelect={() => actions.remove(layer)}>
             <Trash2 />

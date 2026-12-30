@@ -73,11 +73,13 @@ export function SourceNotice({
                 <li key={`${id}:${part}`}>
                   <button
                     type="button"
-                    className="hover:bg-accent/50 focus-visible:ring-ring/50 -mx-1 block w-full rounded-sm px-1 py-0.5 text-left outline-none focus-visible:ring-2"
+                    className="group/part hover:bg-accent/50 focus-visible:ring-ring/50 -mx-1 block w-full rounded-sm px-1 py-0.5 text-left outline-none focus-visible:ring-2"
                     onClick={() => pick(id, part ?? 'settings')}
                   >
                     <span className="block truncate">{title}</span>
-                    <span className="text-muted-foreground block">{limits.join(' ')}</span>
+                    <span className="text-muted-foreground group-hover/part:text-foreground block">
+                      {limits.join(' ')}
+                    </span>
                   </button>
                 </li>
               ))}

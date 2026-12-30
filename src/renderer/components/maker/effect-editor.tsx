@@ -190,7 +190,7 @@ export function EffectEditor({
                     title={candidate.path}
                     aria-pressed={candidate.path === path}
                     className={cn(
-                      'hover:bg-accent flex w-full flex-col rounded-md px-2 py-1.5 text-left text-sm',
+                      'group/file hover:bg-accent flex w-full flex-col rounded-md px-2 py-1.5 text-left text-sm',
                       candidate.path === path && 'bg-accent text-accent-foreground font-medium',
                     )}
                     onClick={() => setPath(candidate.path)}
@@ -199,7 +199,7 @@ export function EffectEditor({
                       {fileLabel(candidate.path)}
                       {edited && ' •'}
                     </span>
-                    <span className="text-muted-foreground text-xs font-normal">
+                    <span className="text-muted-foreground group-hover/file:text-foreground group-aria-pressed/file:text-accent-foreground text-xs font-normal">
                       {fileKind(candidate.path)}
                     </span>
                   </button>

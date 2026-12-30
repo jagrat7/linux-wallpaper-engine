@@ -38,14 +38,14 @@ export function BrowseProviderDropdown({ remote }: { remote: RemoteId }) {
         >
           <ProviderIcon id={remote} className="size-4" />
           {current.label}
-          <ChevronDown className="size-3.5 opacity-50" />
+          <ChevronDown className="size-3.5" />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent
         align="start"
         className="border-border bg-popover/95 min-w-[200px] rounded-xl backdrop-blur-xl"
       >
-        <DropdownMenuLabel className="text-muted-foreground/60 text-[10px] tracking-widest uppercase">
+        <DropdownMenuLabel className="text-muted-foreground text-[10px] tracking-widest uppercase">
           Provider
         </DropdownMenuLabel>
         <DropdownMenuSeparator className="bg-border/50" />

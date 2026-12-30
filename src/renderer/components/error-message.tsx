@@ -43,7 +43,7 @@ export const ErrorMessage = ({
 
   if (!message) return null
   const Icon = note ? Info : AlertCircle
-  const action = note ? undefined : 'text-destructive hover:text-destructive/80'
+  const action = note ? undefined : 'text-destructive hover:text-destructive'
 
   const copy = () => {
     void navigator.clipboard.writeText(message).then(() => {
@@ -68,10 +68,7 @@ export const ErrorMessage = ({
       )}
     >
       <Icon
-        className={cn(
-          'mt-0.5 size-4 shrink-0',
-          compact && 'text-destructive-foreground mt-px size-3.5',
-        )}
+        className={cn('mt-0.5 size-4 shrink-0', compact && 'text-destructive mt-px size-3.5')}
       />
       <span
         title={compact ? message : undefined}

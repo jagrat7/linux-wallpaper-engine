@@ -105,7 +105,7 @@ export function FilterList({
                 onClick={() => onToggle(option)}
                 className={cn(
                   'flex h-full min-w-0 flex-1 items-center gap-2 rounded-md pl-2.5 text-left text-sm',
-                  picked && 'text-primary font-semibold',
+                  picked && 'font-semibold',
                   'focus-visible:ring-ring focus-visible:ring-1 focus-visible:outline-none',
                 )}
               >
@@ -119,7 +119,7 @@ export function FilterList({
                   <span
                     className={cn(
                       'ml-auto pl-2 text-xs tabular-nums',
-                      !picked && 'text-muted-foreground',
+                      !picked && 'text-muted-foreground group-hover/option:text-foreground',
                     )}
                   >
                     {marks.counts[option.value] ?? 0}

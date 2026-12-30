@@ -196,9 +196,11 @@ export default defineConfig({
     },
     overrides: [
       {
-        // Every scrollbar uses the scrollbar-styled utility from src/renderer/styles/global.css
+        // Every scrollbar uses the scrollbar-styled utility from src/renderer/styles/global.css, and
+        // no text is a faded theme colour
         files: ['src/renderer/**'],
         rules: {
+          'local/readable-text-colors': 'error',
           'local/scrollbar-styled-only': 'error',
         },
       },
@@ -222,6 +224,7 @@ export default defineConfig({
         files: ['src/renderer/design/**'],
         rules: {
           'react/no-multi-comp': 'off',
+          'local/readable-text-colors': 'off',
           'local/scrollbar-styled-only': 'off',
         },
       },
