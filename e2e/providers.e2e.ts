@@ -37,7 +37,8 @@ test('Browse lists its four sources, and a source starts with no search', async 
 }) => {
   await screen.getByRole('button', 'Browse', { exact: true }).tap()
   const sources = screen.getByRole('group', 'Source')
-  const source = (label: string) => sources.getByRole('button', label)
+  // Steam's name ends in ", start Steam" while it is closed
+  const source = (label: string) => sources.getByRole('button', new RegExp(`^${label}`))
   await expect(sources.getByRole('button')).toHaveCount(SOURCES.length)
   for (const label of SOURCES) await expect(source(label)).toBeVisible()
 
