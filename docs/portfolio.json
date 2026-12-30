@@ -1,7 +1,7 @@
 {
   "title": "Linux Wallpaper Engine",
   "description": "Open-source cross-distribution desktop app for animated wallpapers—3k+ downloads, multi-monitor management, Steam API integration, and bulk compatibility scanning.",
-  "summary": "Runs [live Steam Workshop wallpapers](images-square@0) on Linux, sets [a different one per monitor](monitor@4.4), and lets you [make your own](magic-wand@9.1).",
+  "summary": "Browse [your Steam Workshop wallpapers](images-square@0) on Linux, [set one with a click](cursor-click@3.4), and [watch it move on your desktop](monitor-play@10.4).",
   "tags": [
     "Electron",
     "React",
