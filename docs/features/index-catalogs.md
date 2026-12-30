@@ -7,14 +7,14 @@ dharmx (dharmx/walls) and bjarneo (bjarneo/wallpapers) are index catalogs: each 
 - `catalog-discover`: the home sections load on `/workshop?remote=dharmx` and `/workshop?remote=bjarneo`, starting with `All wallpapers`.
 - `catalog-search`: the search box searches titles, paths, categories and tags.
 - `catalog-filter-sort`: the sort button (`Default order`, ...) and `Filters` list the catalog's own options, built from its index; picking one changes the results. They last for the session.
-- `catalog-download`: Download in the details panel saves the image and what the index says about it; the button becomes Apply, and the image shows in Installed with its title and tags.
+- `catalog-download`: Download on a tile, or on the open wallpaper, saves the image and what the index says about it; the button becomes the play button, and the image shows in Installed with its title and tags.
 - `catalog-apply`: Apply shows the image.
-- `catalog-remove`: the trash button in the Browse details panel deletes the download; the library marks it gone.
+- `catalog-remove`: the trash button in the open wallpaper's settings deletes the download; the library marks it gone.
 - `catalog-unreachable`: offline with no saved index, the page says `dharmx can't be reached` (or bjarneo) and tries again later. With a saved index, browsing goes on from it, and a download says the catalog can't be reached.
 
 ## How to get to it (user POV)
 
-- Until #186 adds the provider dropdown under the Browse title: `/workshop?remote=dharmx` or `/workshop?remote=bjarneo`.
+- Browse → the dharmx or bjarneo icon in the bar, or `/workshop?remote=dharmx` or `/workshop?remote=bjarneo`.
 - Installed: a downloaded image, like any other wallpaper, by `dharmx` or `bjarneo`.
 
 ## Driving it with lwe
@@ -28,14 +28,14 @@ Preconditions:
 - **Home.** `$LWE drive goto "/workshop?remote=bjarneo"`, then `$LWE drive wait --text "See more"`. The snapshot has `heading "All wallpapers" [level=2]`, category headings such as `heading "Omarchy" [level=2]`, `textbox "Search bjarneo..."` and `button "Default order"`. `$RUN/config/Linux Wallpaper Engine/catalog-indexes/bjarneo.json` is about 1.2 MB.
 - **Browse and filter.** `$LWE drive click --role button --name Browse --exact --within main`: 48 cards. Click `Filters`; it lists Category, Tone, Colour and Resolution. Pick `Light` (`--role button --name Light --exact`), press Escape: `Light` is highlighted on the bar, and the cards are light images. On dharmx, `Filters` lists only Category and Resolution.
 - **Search.** `$LWE drive fill --role textbox --name "Search bjarneo..." --value "statue wings"`. The one card is `A Statue of a Woman with Wings and a Plant`.
-- **Download.** Click the card's heading, then `$LWE drive click --role button --name Download --within aside` and `$LWE drive wait --role button --name Apply --within aside`. The details read `by bjarneo`, `Type Image`, its resolution and tags. `$RUN/config/Linux Wallpaper Engine/downloads/bjarneo` has `light/red/<file>.jpg` and `.meta/light/red/<file>.jpg.json`, and `$LWE db "SELECT id, title, author, on_disk FROM wallpapers WHERE id LIKE 'bjarneo:%'"` has a row with the index's title.
-- **Apply.** Click `Apply` (`--exact --within aside`). The footer shows the title on `CAT-1`, `pgrep -af '^lovely '` shows `lovely --screen-root CAT-1 --bg .../downloads/bjarneo/light/red/... …`, and `screen_state` has `bjarneo:light/red/...`. Stop it from the footer.
+- **Download.** Click a tile's `Download <title>` and wait for its `Apply <title>`. Its settings read `by bjarneo`, `Image`, its resolution and tags. `$RUN/config/Linux Wallpaper Engine/downloads/bjarneo` has `light/red/<file>.jpg` and `.meta/light/red/<file>.jpg.json`, and `$LWE db "SELECT id, title, author, on_disk FROM wallpapers WHERE id LIKE 'bjarneo:%'"` has a row with the index's title.
+- **Apply.** Click its `Apply <title>`. The footer shows the title on `CAT-1`, `pgrep -af '^lovely '` shows `lovely --screen-root CAT-1 --bg .../downloads/bjarneo/light/red/... …`, and `screen_state` has `bjarneo:light/red/...`. Stop it from the footer.
 - **dharmx.** `$LWE drive goto "/workshop?remote=dharmx"`: `All wallpapers`, then categories such as `Abstract`. A download lands in `downloads/dharmx/<category>/<file>`, fetched from raw.githubusercontent.com.
-- **Remove.** Open a downloaded item on Browse and click `--css "aside button:has(svg.lucide-trash-2)"`. The button returns to `Download`, the file and its `.meta` JSON are gone, and the row's `on_disk` is 0.
+- **Remove.** On Browse, open its settings from the gear on its tile and click `Delete download`. The tile's button returns to `Download`, the file and its `.meta` JSON are gone, and the row's `on_disk` is 0.
 
 ## Gotchas
 
-- The page header still says Workshop until #186.
+
 - Filters last for the session and carry over when you switch catalogs by URL: a tone or colour filter left on from bjarneo hides every dharmx image, since dharmx's index has neither.
 - dharmx previews come from wsrv.nl; if it is down, its cards show no image, but downloads still work (they come from GitHub).
 - MP4 files are left out of browsing.
