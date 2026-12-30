@@ -612,11 +612,7 @@ export function MakerEditor({
               onNote={setNote}
             >
               {/* Held still while a picture is added, since the document it comes back in replaces this one */}
-              <div
-                ref={sidebar}
-                className="flex h-full min-h-0 flex-col"
-                inert={addingImage}
-              >
+              <div ref={sidebar} className="flex h-full min-h-0 flex-col" inert={addingImage}>
                 <header
                   className={cn('flex h-12 shrink-0 items-center gap-2 border-b px-3', DIVIDER)}
                 >
