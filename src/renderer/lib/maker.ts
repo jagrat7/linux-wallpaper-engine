@@ -1299,18 +1299,21 @@ export function makerPropertyLabel(
 
 /**
  * What to expect from an effect that shows nothing in the preview: one that starts as a no-op,
- * until a setting is changed or a texture picked for it, or one the preview cannot show.
+ * until a setting is changed or a texture picked for it, or one the preview cannot show. It asks
+ * to paint only where the layer can be painted (`canPaint`).
  */
 export function effectNote(
   effect: string,
+  canPaint: boolean,
   instance?: Pick<MakerEffectInstance, 'values'>,
 ): string | undefined {
   const note = EFFECT_NOTES[effect]
-  if (!note || !instance) return note?.text
+  const text = canPaint ? note?.text : note?.text.replace(/^(Make, paint|Paint) or pick/, 'Pick')
+  if (!note || !instance) return text
   const settled = note.untilPicked
     ? Boolean(instance.values[note.untilPicked])
     : note.untilChanged && Object.keys(instance.values).length > 0
-  return settled ? undefined : note.text
+  return settled ? undefined : text
 }
 
 /**
@@ -1450,6 +1453,13 @@ export const toggleEffect = (document: MakerDocument, layerId: number, effectId:
 
 /** A picture, or a composition layer. */
 export type PictureLayer = Extract<MakerLayer, { kind: 'image' }>
+
+/**
+ * Whether the brush can paint an effect's textures over a layer: only a picture. The renderer
+ * stretches them over a caption's text as its font measures it, which the editor only estimates,
+ * and other text, or another font, moves the letters out from under what was painted.
+ */
+export const canPaint = (layer: MakerLayer): layer is PictureLayer => layer.kind === 'image'
 
 // ── Where layers sit on the canvas ─────────────────────────────────────────
 

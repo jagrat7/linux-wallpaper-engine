@@ -10,7 +10,7 @@ import {
   type MakerPaint,
 } from '@wallpaperx/contracts/maker'
 import type { MakerChange } from '@/hooks/use-maker-editor'
-import { setEffectValue, setMaterialValue, type LayerPart } from '@/lib/maker'
+import { canPaint, setEffectValue, setMaterialValue, type LayerPart } from '@/lib/maker'
 import { BRUSH_MODES, type Brush } from '@/lib/mask-brush'
 import { call, rpcCalls, useAtomCall } from '@/lib/rpc'
 
@@ -28,6 +28,8 @@ export interface BrushSettings extends Brush {
 interface TextureTools {
   /** Imports a picture into the project as a texture, returning its stem, or null when it fails. */
   importTexture: (file: File, target?: 'normal') => Promise<string | null>
+  /** Whether the picked layer can be painted, or have a depth map made of it. */
+  canPaint: boolean
   /** Works a depth map out from the picked picture and imports it, returning its stem. */
   makeDepthMap: () => Promise<string | null>
   /** The picked effect's texture slot being painted, and what is painted in it. */
@@ -45,6 +47,7 @@ interface TextureTools {
 
 export const TextureContext = createContext<TextureTools>({
   importTexture: async () => null,
+  canPaint: false,
   makeDepthMap: async () => null,
   painting: null,
   toggle: () => undefined,
@@ -75,7 +78,7 @@ interface Painted {
 
 function paintedOf(document: MakerDocument, layerId: number, part: LayerPart): Painted | undefined {
   const layer = document.layers.find(({ id }) => id === layerId)
-  if (layer?.kind !== 'image') return undefined
+  if (!layer || !canPaint(layer)) return undefined
   if (part === 'settings') {
     return {
       name: 'picture',
@@ -133,7 +136,7 @@ export function useMaskPainting({
   const painted = useRef<MakerPaint>('mask')
   const strokes = useRef(Promise.resolve())
 
-  const picture = layer?.kind === 'image' ? layer : null
+  const picture = layer && canPaint(layer) ? layer : null
   const target =
     picture && slot && slot.part === part ? paintedOf(document, picture.id, part) : undefined
   const property = target?.properties.find(
@@ -188,6 +191,7 @@ export function useMaskPainting({
 
   const context: TextureTools = {
     importTexture,
+    canPaint: picture !== null,
     makeDepthMap,
     painting: property && paint ? { key: property.key, paint } : null,
     toggle: (key, kind) => {

@@ -22,7 +22,7 @@ const PAINT_LABELS: Record<MakerPaint, string> = {
 
 /**
  * Picture picker for an effect's texture slot: imports a PNG or JPEG into the project. Most can
- * be painted over the preview instead, starting from the picture picked, if any.
+ * be painted over a picture in the preview instead, starting from the one picked, if any.
  */
 export function TextureControl({
   value,
@@ -39,7 +39,7 @@ export function TextureControl({
   /** The slot takes a normal map. */
   normal?: boolean
 }) {
-  const { importTexture, makeDepthMap, painting, toggle } = use(TextureContext)
+  const { importTexture, canPaint, makeDepthMap, painting, toggle } = use(TextureContext)
   const input = useRef<HTMLInputElement>(null)
   const [importing, setImporting] = useState(false)
 
@@ -79,7 +79,7 @@ export function TextureControl({
             : (failure ?? name) || (normal ? 'Choose normal map' : 'Choose picture')}
         </span>
       </Button>
-      {paint?.kind === 'depth' && isElectronRenderer() && (
+      {canPaint && paint?.kind === 'depth' && isElectronRenderer() && (
         <IconButton
           icon={WandSparkles}
           size="sm"
@@ -89,7 +89,7 @@ export function TextureControl({
           onClick={() => void take(makeDepthMap())}
         />
       )}
-      {paint && (
+      {canPaint && paint && (
         <IconButton
           icon={Brush}
           size="sm"

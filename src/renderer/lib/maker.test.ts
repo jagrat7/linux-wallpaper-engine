@@ -21,6 +21,7 @@ import {
   addSolidLayer,
   addTextLayer,
   boxAxes,
+  canPaint,
   editedAgo,
   effectNote,
   isAngleProperty,
@@ -233,10 +234,22 @@ describe('what the editor offers', () => {
   })
 
   it('keeps asking for the texture an effect needs until that one is picked', () => {
-    expect(effectNote('blend', { values: {} })).toMatch(/blend texture/)
-    expect(effectNote('blend', { values: { texture_7: 'mask' } })).toMatch(/blend texture/)
-    expect(effectNote('blend', { values: { texture_1: 'clouds' } })).toBeUndefined()
-    expect(effectNote('skew', { values: { amount: 1 } })).toBeUndefined()
+    expect(effectNote('blend', true, { values: {} })).toMatch(/blend texture/)
+    expect(effectNote('blend', true, { values: { texture_7: 'mask' } })).toMatch(/blend texture/)
+    expect(effectNote('blend', true, { values: { texture_1: 'clouds' } })).toBeUndefined()
+    expect(effectNote('skew', true, { values: { amount: 1 } })).toBeUndefined()
+  })
+
+  it('paints over a picture and never a caption, whose notes ask only to pick', () => {
+    const [image, caption] = addTextLayer(structuredClone(picture)).layers
+    const painting = /paint|make/i
+    const notes = (layer: MakerLayer) =>
+      MAKER_EFFECTS.flatMap(({ id }) => effectNote(id, canPaint(layer)) ?? [])
+
+    expect(notes(image).filter((note) => painting.test(note))).not.toEqual([])
+    expect(notes(caption).filter((note) => painting.test(note))).toEqual([])
+    expect(notes(caption)).toHaveLength(notes(image).length)
+    expect(effectNote('fire', canPaint(caption))).toBe('Pick a flow map to place the fire')
   })
 
   it("names an area's points as its corners, and a line's as its ends", () => {

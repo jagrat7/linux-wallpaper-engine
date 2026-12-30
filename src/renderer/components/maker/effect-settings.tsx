@@ -39,13 +39,13 @@ export function EffectSettings({ document, layerId, instance, change }: EffectSe
       .filter((property) => isMakerPropertyActive(instance, definition, property))
       .map((property) => ({ ...property, label: makerPropertyLabel(definition, property) })) ?? []
 
-  const { painting } = use(TextureContext)
+  const { canPaint, painting } = use(TextureContext)
 
   // Rows keep a slot for the toggle when any row in the card has one, so controls line up
   const exposable = properties.some(
     (property) => isBindable(property) || property.control === 'texture',
   )
-  const note = effectNote(instance.effect, instance)
+  const note = effectNote(instance.effect, canPaint, instance)
 
   return (
     <div role="group" aria-label={`${name} settings`} className="py-1.5">
