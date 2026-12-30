@@ -136,9 +136,13 @@ export const test = machineTest()
 
 type Fixtures = { screen: Screen; electron: Electron }
 
-/** The details panel the Installed grid opens for a wallpaper. */
+/** The settings panel beside the open wallpaper. */
 export const detailsPanel = ({ electron }: Pick<Fixtures, 'electron'>) =>
   electron.locator('#wallpaper-details')
+
+/** The open wallpaper's own picture, which holds its buttons. */
+export const openPicture = ({ electron }: Pick<Fixtures, 'electron'>, { title }: SampleWallpaper) =>
+  electron.locator('main').getByRole('group', title, { exact: true })
 
 /**
  * A settings row: `<div><span>Label</span>control</div>`, whose switch, select
@@ -150,19 +154,26 @@ export const settingRow = ({ electron }: Pick<Fixtures, 'electron'>, label: stri
     hasText: new RegExp(`^\\s*${label.replaceAll(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*$`, 'i'),
   })
 
-/** Opens Installed and the details panel of `wallpaper`. */
+/** Opens Installed, and `wallpaper` with its settings from the gear on its tile. */
 export const openDetails = async ({ screen, electron }: Fixtures, wallpaper: SampleWallpaper) => {
   await screen.getByRole('button', 'Installed').tap()
-  await screen.getByRole('heading', wallpaper.title, { level: 3 }).tap()
+  await screen.getByRole('button', `Settings of ${wallpaper.title}`).tap()
   await expect(
     detailsPanel({ electron }).getByRole('heading', wallpaper.title, { level: 2 }),
   ).toBeVisible()
 }
 
-/** In the open details panel, applies the wallpaper to `screenName` through the Apply chevron. */
-export const applyFromDetails = async ({ screen, electron }: Fixtures, screenName: string) => {
-  await electron.locator('#wallpaper-details button[aria-haspopup="menu"]').tap()
-  await screen.getByRole('menuitem', new RegExp(`^${screenName}`)).tap()
+/** Picks `screenName` in the open settings of `wallpaper`, and applies it there. */
+export const applyFromDetails = async (
+  { screen, electron }: Fixtures,
+  wallpaper: SampleWallpaper,
+  screenName: string,
+) => {
+  await detailsPanel({ electron }).getByRole('combobox', 'Display').tap()
+  await screen.getByRole('option', screenName).tap()
+  await openPicture({ electron }, wallpaper)
+    .getByRole('button', `Apply to ${screenName} ${wallpaper.title}`)
+    .tap()
 }
 
 /** Opens `wallpaper`'s details and applies it to `screenName`, then waits for its backend. */
@@ -172,7 +183,7 @@ export const applyWallpaper = async (
   screenName: string,
 ): Promise<RunProcess> => {
   await openDetails(fixtures, wallpaper)
-  await applyFromDetails(fixtures, screenName)
+  await applyFromDetails(fixtures, wallpaper, screenName)
   const folder = fixtures.machine.folderOf(wallpaper)
   await expect
     .poll(() =>

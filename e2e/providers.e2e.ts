@@ -36,30 +36,24 @@ test('Browse lists its four sources, and a source starts with no search', async 
   machine,
 }) => {
   await screen.getByRole('button', 'Browse', { exact: true }).tap()
-  await expect(screen.getByRole('heading', 'Browse')).toBeVisible()
-  await expect(screen.getByRole('button', 'Provider: Steam Wallpaper Engine')).toBeVisible()
-  // No Steam client on this machine
-  await expect(screen.getByText('Steam client not found')).toBeVisible({ timeout: 20_000 })
+  const sources = screen.getByRole('group', 'Source')
+  const source = (label: string) => sources.getByRole('button', label)
+  await expect(sources.getByRole('button')).toHaveCount(SOURCES.length)
+  for (const label of SOURCES) await expect(source(label)).toBeVisible()
 
-  await screen.getByRole('textbox', 'Search workshop...').fill('forest')
-  await screen.getByRole('button', 'Provider: Steam Wallpaper Engine').tap()
-  const items = screen.getByRole('menuitem')
-  await expect(items).toHaveCount(4)
-  expect(await items.allTextContents()).toEqual(SOURCES)
-  await screen.getByRole('menuitem', 'Wallhaven').tap()
-
-  await expect(screen.getByRole('button', 'Provider: Wallhaven')).toBeVisible()
-  const wallhavenSearch = screen.getByRole('textbox', 'Search Wallhaven...')
-  await expect(wallhavenSearch).toHaveValue('')
-  // The proxy refused it, as every request off the machine
+  // No Steam client on this machine, so Browse opens on Wallhaven, which the proxy refuses
+  await expect(source('Wallhaven')).toHaveAttribute('aria-pressed', 'true', { timeout: 20_000 })
   await expect(screen.getByText("Wallhaven can't be reached")).toBeVisible({ timeout: 20_000 })
   expect(machine.refused()).toContain('wallhaven.cc:443')
 
-  await wallhavenSearch.fill('lake')
-  await screen.getByRole('button', 'Provider: Wallhaven').tap()
-  await screen.getByRole('menuitem', 'dharmx').tap()
-  await expect(screen.getByRole('textbox', 'Search dharmx...')).toHaveValue('')
-  await screen.getByRole('button', 'Provider: dharmx').tap()
-  await screen.getByRole('menuitem', 'Steam Wallpaper Engine').tap()
+  await screen.getByRole('textbox', 'Search Wallhaven...').fill('lake')
+  await source('dharmx').tap()
+  await expect(source('dharmx')).toHaveAttribute('aria-pressed', 'true')
+  const dharmxSearch = screen.getByRole('textbox', 'Search dharmx...')
+  await expect(dharmxSearch).toHaveValue('')
+
+  await dharmxSearch.fill('forest')
+  await source('Steam Wallpaper Engine').tap()
+  await expect(screen.getByText('Steam client not found')).toBeVisible()
   await expect(screen.getByRole('textbox', 'Search workshop...')).toHaveValue('')
 })
