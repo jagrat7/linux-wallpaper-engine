@@ -50,42 +50,55 @@ export const THEME_TOKENS = [
 /** The page's colour at the furthest a wallpaper may take it. Text is corrected for this one too. */
 const pageEdge = (background: Color) => layer(strongestOn(background), background, ROOM)
 
-/** What `wallpaperOpacity` takes for a picture that could not be read: it may hold anything. */
-export const UNKNOWN_PICTURE: readonly Color[] = [
-  { r: 1, g: 1, b: 1, alpha: 1 },
-  { r: 0, g: 0, b: 0, alpha: 1 },
-]
+/**
+ * What is laid over the page's background so no pixel of a wallpaper passes `pageEdge`, whatever
+ * the picture and also while two of them crossfade: on a dark page each channel is at most the
+ * edge's, on a light one at least.
+ */
+export function pageLimit(background: Color): { color: string; blend: 'darken' | 'lighten' } {
+  const dark = strongestOn(background).r === 1
+  return { color: toHex(pageEdge(background)), blend: dark ? 'darken' : 'lighten' }
+}
 
-/** The colours in `rgba`, a canvas's pixels, as the page's background shows them: half as saturated. */
-export function pictureColors(rgba: ArrayLike<number>): Color[] {
-  return Array.from({ length: Math.floor(rgba.length / 4) }, (_, index) => {
-    const [r, g, b, alpha] = [0, 1, 2, 3].map((at) => rgba[index * 4 + at] / 255)
-    const grey = 0.213 * r + 0.715 * g + 0.072 * b
-    const halfway = (channel: number) => (channel + grey) / 2
-    return { r: halfway(r), g: halfway(g), b: halfway(b), alpha }
-  })
+/** The colour of pixel `at` in `rgba`, as the page's background shows it: half as saturated. */
+function shownColor(rgba: ArrayLike<number>, at: number): Color {
+  const [r, g, b, alpha] = [0, 1, 2, 3].map((channel) => rgba[at + channel] / 255)
+  const grey = 0.213 * r + 0.715 * g + 0.072 * b
+  const halfway = (channel: number) => (channel + grey) / 2
+  return { r: halfway(r), g: halfway(g), b: halfway(b), alpha }
 }
 
 /**
- * The most a blurred wallpaper can be drawn behind the page with its text still readable, for the
- * colours in `picture`. A picture that is no trouble gets `WALLPAPER_OPACITY`.
+ * The alpha of each pixel in `rgba`, a small copy of a wallpaper, that lets it be drawn at
+ * `WALLPAPER_OPACITY` behind a page without passing `pageEdge`. The lights of a picture on a dark
+ * page are toned down the most and the rest hardly, so it keeps its shapes and hues; a light page
+ * does the same to the darks. A picture that stays inside the edge anyway is left as it is.
  */
-export function wallpaperOpacity(background: Color, picture: readonly Color[]): number {
-  const edge = luminance(pageEdge(background))
-  const dark = strongestOn(background).r === 1
-  const readable = (opacity: number) =>
-    picture.every((color) => {
-      const page = luminance(layer(background, layer(color, background, opacity), PAGE_VEIL))
-      return dark ? page <= edge : page >= edge
-    })
-  if (readable(WALLPAPER_OPACITY)) return WALLPAPER_OPACITY
-  let [low, high] = [0, WALLPAPER_OPACITY]
-  for (let step = 0; step < 8; step++) {
-    const middle = (low + high) / 2
-    if (readable(middle)) low = middle
-    else high = middle
-  }
-  return low
+export function readableAlpha(background: Color, rgba: ArrayLike<number>): number[] {
+  const own = luminance(background)
+  // How far a pixel drawn at `opacity` takes the page towards the edge, where it is 1
+  const reach = (color: Color, opacity: number) =>
+    (luminance(layer(background, layer(color, background, opacity), PAGE_VEIL)) - own) /
+    (luminance(pageEdge(background)) - own)
+  // How many times too strong each pixel is at `WALLPAPER_OPACITY`: over 1 passes the edge
+  const excess = Array.from({ length: Math.floor(rgba.length / 4) }, (_, index) => {
+    const color = shownColor(rgba, index * 4)
+    const alone = reach(color, 1)
+    if (alone <= 1) return WALLPAPER_OPACITY * Math.max(0, alone)
+    let [low, high] = [0, 1]
+    for (let step = 0; step < 8; step++) {
+      const middle = (low + high) / 2
+      if (reach(color, middle) <= 1) low = middle
+      else high = middle
+    }
+    return WALLPAPER_OPACITY / Math.max(low, 1 / 256)
+  })
+  const most = excess.reduce((a, b) => Math.max(a, b), 0)
+  // Reinhard's tone curve, which maps `most` to exactly 1
+  return excess.map((x, index) => {
+    const share = most <= 1 ? 1 : (1 + x / most ** 2) / (1 + x)
+    return share * rgba[index * 4 + 3]
+  })
 }
 
 const readableOn =

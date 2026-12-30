@@ -7,7 +7,14 @@ import { parseHyprlandTheme } from '../../main/services/system-theme/providers/h
 // oxlint-disable-next-line local/no-server-deep-imports -- the palettes as the app reads them
 import { parseOmarchyTheme } from '../../main/services/system-theme/providers/omarchy'
 import { contrast, layer, parseColor, type Color } from './contrast'
-import { PAGE_VEIL, readableTheme, wallpaperOpacity, type ThemeTokens } from './readable-theme'
+import {
+  PAGE_VEIL,
+  WALLPAPER_OPACITY,
+  pageLimit,
+  readableAlpha,
+  readableTheme,
+  type ThemeTokens,
+} from './readable-theme'
 
 // Every theme's text on every surface it can sit on, the way the classes in the components draw
 // it, with nothing, a white and a black wallpaper behind the page. WCAG AAA:
@@ -246,15 +253,23 @@ function unreadable(theme: ThemeTokens, fieldFill: number): string[] {
   const on = (name: string, below: Color, opacity = 1) => layer(resolve(name), below, opacity)
 
   const background = resolve('background')
-  const page = (picture: Color, opacity: number) =>
-    layer(background, layer(picture, background, opacity), PAGE_VEIL)
+  // As WallpaperBackground stacks them: the picture, the veil, and the limit blended over both
+  const limit = pageLimit(background)
+  const edge = parseColor(limit.color)!
+  const blend = limit.blend === 'darken' ? Math.min : Math.max
+  const page = (picture: Color): Color => {
+    const drawn = layer(background, layer(picture, background, WALLPAPER_OPACITY), PAGE_VEIL)
+    return {
+      r: blend(drawn.r, edge.r),
+      g: blend(drawn.g, edge.g),
+      b: blend(drawn.b, edge.b),
+      alpha: 1,
+    }
+  }
   const pictures = [WHITE, BLACK, ...VIVID]
   const pages: [string, Color][] = [
     ['the page', background],
-    ...pictures.map((picture, i): [string, Color] => [
-      `the page over picture ${i}`,
-      page(picture, wallpaperOpacity(background, [picture])),
-    ]),
+    ...pictures.map((picture, i): [string, Color] => [`the page over picture ${i}`, page(picture)]),
   ]
   const solid = ['card', 'popover', 'muted', 'secondary'].map((name): [string, Color] => [
     name,
@@ -354,5 +369,43 @@ describe('every theme is readable', () => {
     // `dark:bg-input/30` is for a page with the `dark` class, which Steam's has not
     const fieldFill = /dark|dim|tokyo|hyprland/.test(name) ? 0.3 : 0
     expect(unreadable(themes[name](), fieldFill)).toEqual([])
+  })
+})
+
+describe('the wallpaper behind a page', () => {
+  const alphaOn = (background: string, ...picture: Color[]) =>
+    readableAlpha(
+      parseColor(background)!,
+      picture.flatMap(({ r, g, b }) => [r, g, b, 1].map((channel) => channel * 255)),
+    ).map((alpha) => alpha / 255)
+
+  it('is as strong as ever when it is as dark, or as light, as the page', () => {
+    expect(alphaOn('#1a1b26', BLACK, parseColor('#241038')!)).toEqual([1, 1])
+    expect(alphaOn('#fafafa', WHITE)).toEqual([1])
+  })
+
+  it('is hardly dimmed beside a light in it, which is dimmed the most', () => {
+    const [night, dusk, lamp] = alphaOn('#1a1b26', BLACK, parseColor('#404058')!, WHITE)
+    expect(night).toBeGreaterThan(0.9)
+    expect(dusk).toBeGreaterThan(lamp)
+    expect(dusk).toBeLessThan(night)
+  })
+
+  it('stays inside the limit, and still shows, when it is all on the other side', () => {
+    for (const [hex, picture] of [
+      ['#1a1b26', WHITE],
+      ['#fafafa', BLACK],
+    ] as const) {
+      const background = parseColor(hex)!
+      const [alpha] = alphaOn(hex, picture)
+      expect(alpha).toBeGreaterThan(0.3)
+      const page = layer(
+        background,
+        layer(picture, background, alpha * WALLPAPER_OPACITY),
+        PAGE_VEIL,
+      )
+      const edge = parseColor(pageLimit(background).color)!
+      expect(contrast(page, background)).toBeLessThan(contrast(edge, background) * 1.01)
+    }
   })
 })
