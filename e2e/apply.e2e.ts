@@ -2,8 +2,8 @@ import { expect } from 'e2e'
 import {
   SAMPLE_WALLPAPERS,
   applyFromDetails,
-  detailsPanel,
   openDetails,
+  openPicture,
   settingRow,
   test,
 } from './fixture.ts'
@@ -33,7 +33,7 @@ test('applies a wallpaper to one screen with its override', async ({
     )
     .toEqual([{ overrides: expect.stringContaining('"showclock":"0"') }])
 
-  await applyFromDetails({ screen, electron }, machine.screenA)
+  await applyFromDetails({ screen, electron }, aurora, machine.screenA)
 
   await expect.poll(() => machine.backends()).toHaveLength(1)
   const [backend] = machine.backends()
@@ -57,7 +57,9 @@ test('applies a wallpaper to one screen with its override', async ({
 
   await expect(footer.getByRole('button', aurora.title)).toBeVisible()
   await expect(footer.getByRole('button', 'Stop wallpaper')).toBeEnabled()
-  await expect(detailsPanel({ electron }).getByRole('button', /^Stop/).first()).toBeVisible()
+  await expect(
+    openPicture({ electron }, aurora).getByRole('button', `Stop ${aurora.title}`),
+  ).toBeVisible()
   await expect
     .poll(() => machine.sql('SELECT screen, wallpaper_id, playlist_id, paused FROM screen_state'))
     .toEqual([
@@ -81,7 +83,7 @@ test('applies and stops a wallpaper from its tile', async ({ screen, electron, m
   const apply = screen.getByRole('button', `Apply ${aurora.title}`)
   const stop = screen.getByRole('button', `Stop ${aurora.title}`)
 
-  await screen.getByRole('heading', aurora.title, { level: 3 }).hover()
+  await screen.getByRole('button', aurora.title, { exact: true }).hover()
   await apply.tap()
   await expect(stop).toBeVisible()
   const [backend] = machine.backends()
@@ -89,8 +91,8 @@ test('applies and stops a wallpaper from its tile', async ({ screen, electron, m
   expect(backend?.args).toEqual(
     expect.arrayContaining([machine.screenA, machine.screenB, machine.folderOf(aurora)]),
   )
-  // The button is not the tile: the details stay closed
-  await expect(detailsPanel({ electron })).toBeHidden()
+  // The button is not the tile: the wallpaper stays closed
+  await expect(openPicture({ electron }, aurora)).toBeHidden()
 
   await stop.press('Enter')
   await expect(apply).toBeVisible()

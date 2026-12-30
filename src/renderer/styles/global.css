@@ -587,3 +587,31 @@
     scale: 0.78;
   }
 }
+
+/* The settings of an open wallpaper slide out from under its picture, and their rows trickle in */
+@keyframes wallpaper-settings-out {
+  from {
+    clip-path: var(--from);
+  }
+  to {
+    clip-path: inset(0);
+  }
+}
+
+@keyframes wallpaper-settings-row {
+  from {
+    opacity: 0;
+    translate: 0 -14px;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .wallpaper-settings-panel {
+    animation: wallpaper-settings-out 380ms 80ms cubic-bezier(0.22, 1, 0.3, 1) backwards;
+
+    & [data-slot='setting-row'] {
+      animation: wallpaper-settings-row 300ms calc(170ms + min(sibling-index(), 12) * 34ms)
+        cubic-bezier(0.22, 1, 0.3, 1) backwards;
+    }
+  }
+}

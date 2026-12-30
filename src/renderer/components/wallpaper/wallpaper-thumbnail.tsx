@@ -31,12 +31,7 @@ export function WallpaperThumbnail({
         <div className="text-muted-foreground flex size-full flex-col items-center justify-center gap-2 p-3 text-center">
           <ImageOff className="size-6 shrink-0 opacity-60" aria-hidden />
           {label && (
-            // The tile's own name takes over on hover, focus and touch
-            <span
-              aria-hidden
-              dir="auto"
-              className="line-clamp-3 max-w-full text-xs break-words group-hover:invisible group-has-focus-visible:invisible [@media(hover:none)]:invisible"
-            >
+            <span aria-hidden dir="auto" className="line-clamp-3 max-w-full text-xs break-words">
               {label}
             </span>
           )}

@@ -1,26 +1,21 @@
-import { Compass, LayoutGrid } from 'lucide-react'
-import { IconButton } from '@/components/ui/icon-button'
+import type { ReactNode } from 'react'
 import { FilterBar } from '@/components/filter-bar'
 import { SortMenu } from '@/components/sort-menu'
 import { useBrowseControls, useWorkshopSearchQuery } from '@/contexts/workshop-search-context'
 import { providerDescriptor } from '@wallpaperx/contracts/provider'
 import type { RemoteId } from '@wallpaperx/contracts/remote'
+import { BrowseSources } from './browse-sources'
 
 interface WorkshopToolbarProps {
   remote: RemoteId
-  showBrowse: boolean
-  onSelectDiscover: () => void
-  onSelectBrowse: () => void
+  onSort: (sort: string) => void
+  /** The page's own buttons, at the bar's end. */
+  end: ReactNode
 }
 
-export function WorkshopToolbar({
-  remote,
-  showBrowse,
-  onSelectDiscover,
-  onSelectBrowse,
-}: WorkshopToolbarProps) {
+export function WorkshopToolbar({ remote, onSort, end }: WorkshopToolbarProps) {
   const { searchQuery, setSearchQuery } = useWorkshopSearchQuery(remote)
-  const { controls, sort, setSort, filters, toggleFilter, clearFilters } = useBrowseControls(remote)
+  const { controls, sort, filters, toggleFilter, clearFilters } = useBrowseControls(remote)
 
   return (
     <FilterBar
@@ -34,31 +29,14 @@ export function WorkshopToolbar({
       selected={filters}
       onToggle={toggleFilter}
       onClear={clearFilters}
-      start={
+      start={<BrowseSources remote={remote} />}
+      sort={
         <>
-          <IconButton
-            icon={Compass}
-            size="sm"
-            pressed={!showBrowse}
-            onClick={() => {
-              setSearchQuery('')
-              onSelectDiscover()
-            }}
-            title="Discover"
-          />
-          <IconButton
-            icon={LayoutGrid}
-            size="sm"
-            pressed={showBrowse}
-            onClick={() => {
-              setSearchQuery('')
-              onSelectBrowse()
-            }}
-            title="Browse"
-          />
+          <SortMenu options={controls?.sorts ?? []} value={sort} onChange={onSort} />
+          {end}
         </>
       }
-      sort={<SortMenu options={controls?.sorts ?? []} value={sort} onChange={setSort} />}
+      leadsPage
     />
   )
 }

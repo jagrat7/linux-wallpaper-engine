@@ -3,7 +3,13 @@ import { describe, expect, it } from 'vite-plus/test'
 import { PROVIDER_IDS } from '@wallpaperx/contracts/provider'
 import { REMOTE_IDS, type RemoteId } from '@wallpaperx/contracts/remote'
 import { params } from '#test/helpers/arbitraries'
-import { searchOn, selectionOn, type BrowseSearch } from './browse-source.utils'
+import {
+  looksForSomething,
+  searchOn,
+  selectionOn,
+  topicsOf,
+  type BrowseSearch,
+} from './browse-source.utils'
 
 describe('searchOn', () => {
   it('shows the search on the source it was typed for', () => {
@@ -28,6 +34,37 @@ describe('selectionOn', () => {
 
   it('is empty with nothing picked', () => {
     expect(selectionOn(null, 'steam')).toBeNull()
+  })
+})
+
+describe('topicsOf', () => {
+  it('makes a tag or a search of every section that is not a sort', () => {
+    const tags = {
+      key: 'tags',
+      label: 'Tags',
+      options: [{ label: 'Pixel Art', value: 'Pixel art' }],
+    }
+    const topics = topicsOf({
+      sorts: [],
+      filters: [tags],
+      sections: [
+        { id: 'trending', title: 'Trending', query: { sort: 'trend' } },
+        { id: 'pixel', title: 'Pixel Art', query: { filters: { category: ['Pixel art'] } } },
+        { id: 'nature', title: 'Nature', query: { search: 'nature' } },
+      ],
+    })
+    expect(topics.map(({ pick }) => pick)).toEqual([
+      { field: tags, value: 'Pixel art' },
+      { search: 'nature' },
+    ])
+  })
+})
+
+describe('looksForSomething', () => {
+  it('leaves the home view for a tag or a colour, not for a type or a rating', () => {
+    expect(looksForSomething({ type: ['video'], ageRating: ['g'], tags: [] })).toBe(false)
+    expect(looksForSomething({ ageRating: ['g'], tags: ['Anime'] })).toBe(true)
+    expect(looksForSomething({ color: ['990000'] })).toBe(true)
   })
 })
 

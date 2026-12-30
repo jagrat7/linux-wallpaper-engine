@@ -1,13 +1,16 @@
-import { Folder, GitBranch, Image, type LucideIcon } from 'lucide-react'
+import { Folder } from 'lucide-react'
 import type { ComponentType, SVGProps } from 'react'
 import type { ProviderId } from '@wallpaperx/contracts/provider'
+import { BjarneoIcon } from '@/components/icons/bjarneo'
+import { DharmxIcon } from '@/components/icons/dharmx'
 import { SteamIcon } from '@/components/icons/steam'
+import { WallhavenIcon } from '@/components/icons/wallhaven'
 
-const PROVIDER_ICONS: Record<ProviderId, LucideIcon | ComponentType<SVGProps<SVGSVGElement>>> = {
+const PROVIDER_ICONS: Record<ProviderId, ComponentType<SVGProps<SVGSVGElement>>> = {
   steam: SteamIcon,
-  wallhaven: Image,
-  dharmx: GitBranch,
-  bjarneo: GitBranch,
+  wallhaven: WallhavenIcon,
+  dharmx: DharmxIcon,
+  bjarneo: BjarneoIcon,
   local: Folder,
 }
 

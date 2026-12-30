@@ -37,15 +37,16 @@ describe('wallpaperAction', () => {
 
 describe('resolveTargetScreen', () => {
   const screens = [{ name: 'DP-1' }, { name: 'HDMI-A-1' }]
-  const picked = { screen: 'HDMI-A-1', itemId: PATH }
+  const picked = { [PATH]: 'HDMI-A-1', '/walls/lake': 'DP-1' }
 
-  it('targets the screen last picked for the same wallpaper', () => {
+  it('targets the screen picked for each wallpaper', () => {
+    expect(resolveTargetScreen(screens, picked, '/walls/lake')).toBe('DP-1')
     expect(resolveTargetScreen(screens, picked, PATH)).toBe('HDMI-A-1')
     expect(resolveTargetScreen(undefined, picked, PATH)).toBe('HDMI-A-1')
   })
 
   it('targets every screen for another wallpaper, one screen or an unplugged one', () => {
-    expect(resolveTargetScreen(screens, null, PATH)).toBeNull()
+    expect(resolveTargetScreen(screens, {}, PATH)).toBeNull()
     expect(resolveTargetScreen(screens, picked, '/walls/other')).toBeNull()
     expect(resolveTargetScreen([{ name: 'HDMI-A-1' }], picked, PATH)).toBeNull()
     expect(resolveTargetScreen([{ name: 'DP-1' }, { name: 'DP-2' }], picked, PATH)).toBeNull()

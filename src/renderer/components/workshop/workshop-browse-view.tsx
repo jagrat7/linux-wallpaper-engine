@@ -1,10 +1,11 @@
 import { useMemo, useState } from 'react'
 import { Store } from 'lucide-react'
 import { useAtomValue } from '@effect/atom-react'
-import { WallpaperGridLayout } from '@/components/wallpaper/wallpaper-grid-layout'
+import { ExpandingWallpaperGrid } from '@/components/wallpaper/expanding-wallpaper-grid'
 import { WorkshopConnectionPrompt } from '@/components/workshop/workshop-connection-prompt'
 import { WorkshopPagination } from '@/components/workshop/workshop-pagination'
 import { dataOf, errorOf, isLoading, rpcQuery } from '@/lib/rpc'
+import { SHIFTS } from '@/lib/page-motion'
 import { toWallpaper } from '@/lib/utils'
 import { encodeWorkshopCursor } from '@wallpaperx/workshop-cursor'
 import type { BrowseQuery, RemoteId } from '@wallpaperx/contracts/remote'
@@ -20,7 +21,7 @@ interface WorkshopBrowseViewProps {
   selectedKey: WallpaperKey | undefined
   onCardClick: (w: Wallpaper) => void
   actions: WallpaperActions
-  columns: number
+  onClose: () => void
 }
 
 export function WorkshopBrowseView({
@@ -31,11 +32,9 @@ export function WorkshopBrowseView({
   selectedKey,
   onCardClick,
   actions,
-  columns,
+  onClose,
 }: WorkshopBrowseViewProps) {
   const [page, setPage] = useState(1)
-  const remoteStatus = useAtomValue(rpcQuery('remote.status', { remote }), dataOf)
-  const isUnavailable = remoteStatus?.state === 'unavailable'
 
   const query: BrowseQuery = useMemo(
     () => ({
@@ -47,9 +46,7 @@ export function WorkshopBrowseView({
     [searchQuery, sortBy, filters, page],
   )
 
-  const result = useAtomValue(
-    rpcQuery('remote.browse', { remote, query }, { enabled: !isUnavailable, retry: false }),
-  )
+  const result = useAtomValue(rpcQuery('remote.browse', { remote, query }, { retry: false }))
   const data = dataOf(result)
   const error = errorOf(result)
 
@@ -58,41 +55,37 @@ export function WorkshopBrowseView({
     [data, remote],
   )
 
-  if (isUnavailable || error) {
-    return (
-      <WorkshopConnectionPrompt
-        remote={remote}
-        message={
-          remoteStatus?.message ?? error?.message ?? 'Start Steam app to browse Workshop items.'
-        }
-      />
-    )
-  }
+  if (error) return <WorkshopConnectionPrompt remote={remote} message={error.message} />
 
   return (
     <>
-      <WallpaperGridLayout
+      <ExpandingWallpaperGrid
         wallpapers={wallpapers}
         isLoading={isLoading(result)}
         showCompatibilityDot={false}
         selectedKey={selectedKey}
         onCardClick={onCardClick}
         actions={actions}
-        columns={columns}
+        onClose={onClose}
         emptyIcon={Store}
         emptyMessage="No workshop items found"
         emptySubMessage="Try a different search term"
       />
 
       {data && data.items.length > 0 && (
-        <WorkshopPagination
-          page={page}
-          totalResults={data.total ?? data.items.length}
-          resultsPerPage={data.pageSize ?? data.items.length}
-          hasNextPage={Boolean(data.nextCursor)}
-          isFetching={result.waiting}
-          onPageChange={setPage}
-        />
+        <div {...SHIFTS} className="mt-4">
+          <WorkshopPagination
+            page={page}
+            totalResults={data.total ?? data.items.length}
+            resultsPerPage={data.pageSize ?? data.items.length}
+            hasNextPage={Boolean(data.nextCursor)}
+            isFetching={result.waiting}
+            onPageChange={(next) => {
+              onClose()
+              setPage(next)
+            }}
+          />
+        </div>
       )}
     </>
   )

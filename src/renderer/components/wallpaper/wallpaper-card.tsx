@@ -1,10 +1,15 @@
 import { memo, useCallback, useState, type SyntheticEvent } from 'react'
+import { Info, Settings } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { ErrorMessage } from '@/components/error-message'
 import { useStaticFrame } from '@/hooks/use-static-frame'
+import { BARE_BUTTON } from './bare-button'
+import { PlayButton } from './play-button'
+import { TileControls } from './tile-controls'
 import { WallpaperThumbnail } from './wallpaper-thumbnail'
-import { WallpaperTileButton } from './wallpaper-tile-button'
+import { WallpaperDownloadButton } from './wallpaper-download-button'
 import type { WallpaperAction } from './wallpaper-actions.utils'
 import { COMPATIBILITY_CONFIG, type CompatibilityStatus } from '@wallpaperx/contracts/compatibility'
 import type { Wallpaper } from '@wallpaperx/contracts/wallpaper'
@@ -20,15 +25,21 @@ interface WallpaperCardProps {
   /** What the tile's button does; without one there is no button. From `useWallpaperActions`. */
   action?: WallpaperAction
   downloadPercent?: number | null
-  targetScreen?: string | null
+  /** Its folder or file, once it is on disk. */
+  path?: string | null
+  activeScreens?: string[]
   /** Why the last action on it failed. */
   error?: string | null
-  onAction?: (wallpaper: Wallpaper) => void
+  onApply?: (wallpaper: Wallpaper, screen?: string) => Promise<void>
+  onStop?: (screen?: string | string[]) => Promise<void>
+  onDownload?: (wallpaper: Wallpaper) => void
   onClearError?: (wallpaper: Wallpaper) => void
+  /** Opens its settings; without it there is no gear. */
+  onSettings?: (wallpaper: Wallpaper) => void
 }
 
 /**
- * One wallpaper in a grid: its picture edge to edge, with the name and the button
+ * One wallpaper in a grid: its picture edge to edge, with its buttons
  * over it while the tile is hovered or has keyboard focus, or always on a touch screen.
  * An animated picture is still until then.
  */
@@ -40,10 +51,14 @@ export const WallpaperCard = memo(function WallpaperCard({
   showCompatibilityDot = true,
   action,
   downloadPercent,
-  targetScreen,
+  path,
+  activeScreens,
   error,
-  onAction,
+  onApply,
+  onStop,
+  onDownload,
   onClearError,
+  onSettings,
 }: WallpaperCardProps) {
   const still = useStaticFrame(wallpaper.thumbnail)
   const [playing, setPlaying] = useState(false)
@@ -55,12 +70,14 @@ export const WallpaperCard = memo(function WallpaperCard({
   // The details panel of the selected wallpaper shows the error instead
   const shownError = selected ? null : error
   const clearError = useCallback(() => onClearError?.(wallpaper), [onClearError, wallpaper])
+  const open = () => onClick?.(wallpaper)
+  const settingsLabel = path ? 'Settings' : 'Details'
   const pinned = Boolean(shownError) || action === 'applying' || action === 'downloading'
 
   return (
     <div
       className="cv-auto group bg-muted/60 relative aspect-square cursor-pointer overflow-hidden"
-      onClick={() => onClick?.(wallpaper)}
+      onClick={open}
       onPointerEnter={updatePlaying}
       onPointerLeave={updatePlaying}
       onFocus={updatePlaying}
@@ -78,36 +95,53 @@ export const WallpaperCard = memo(function WallpaperCard({
         <button
           type="button"
           aria-label={wallpaper.title}
+          title={wallpaper.title}
           aria-pressed={selected}
           className="peer/open absolute inset-0 cursor-pointer outline-none"
         />
 
-        <div
-          className={cn(
-            'from-background/95 via-background/70 absolute inset-x-0 bottom-0 bg-gradient-to-t to-transparent p-2 pt-8 opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-has-focus-visible:opacity-100 motion-reduce:transition-none [@media(hover:none)]:opacity-100',
-            pinned && 'opacity-100',
-            shownError && 'bg-background/80 pt-2',
+        <h3 className="sr-only">{wallpaper.title}</h3>
+
+        <div className="pointer-events-none absolute inset-x-1 bottom-1 flex flex-col items-center gap-2 in-[[inert]]:hidden">
+          {shownError && (
+            <div className="bg-background/80 pointer-events-auto w-full rounded-lg p-2 pb-1">
+              <ErrorMessage compact message={shownError} setMessage={clearError} />
+            </div>
           )}
-        >
-          {shownError && <ErrorMessage compact message={shownError} setMessage={clearError} />}
-          <div className="flex h-7 items-center gap-2">
-            <h3
-              dir="auto"
-              title={wallpaper.title}
-              className="min-w-0 flex-1 truncate text-[13px] font-semibold"
-            >
-              {wallpaper.title}
-            </h3>
-            {action && (
-              <WallpaperTileButton
-                action={action}
-                title={wallpaper.title}
-                downloadPercent={downloadPercent}
-                targetScreen={targetScreen}
-                onClick={() => onAction?.(wallpaper)}
-              />
-            )}
-          </div>
+          {(action || onSettings) && (
+            <TileControls pinned={pinned} onOpen={open} className="flex gap-1">
+              {onSettings && (
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  className={BARE_BUTTON}
+                  title={settingsLabel}
+                  aria-label={`${settingsLabel} of ${wallpaper.title}`}
+                  onClick={() => onSettings(wallpaper)}
+                >
+                  {path ? <Settings /> : <Info />}
+                </Button>
+              )}
+              {!action ? null : path && onApply ? (
+                <PlayButton
+                  size="icon-sm"
+                  title={wallpaper.title}
+                  path={path}
+                  onApply={(screen) => onApply(wallpaper, screen)}
+                  onStop={onStop}
+                  isApplying={action === 'applying'}
+                  activeScreens={activeScreens}
+                />
+              ) : (
+                <WallpaperDownloadButton
+                  title={wallpaper.title}
+                  downloading={action === 'downloading'}
+                  percent={downloadPercent}
+                  onClick={() => onDownload?.(wallpaper)}
+                />
+              )}
+            </TileControls>
+          )}
         </div>
 
         {showCompatibilityDot && compatibilityStatus && compatibilityStatus !== 'unknown' && (

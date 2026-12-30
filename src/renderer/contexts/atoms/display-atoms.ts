@@ -1,15 +1,8 @@
 import { Schema } from 'effect'
 import { localStorageAtom } from '@/lib/rpc'
 
-// Screen the user last applied a wallpaper/playlist to via the apply
-// dropdown, plus the wallpaper/playlist it was applied to so only that
-// item's apply button targets the screen. null = all displays (the
-// default behavior)
-const LastAppliedTarget = Schema.Struct({ screen: Schema.String, itemId: Schema.String })
-export type LastAppliedTarget = typeof LastAppliedTarget.Type
+/** The screen the user picked for each wallpaper or playlist. One without a pick plays on all of them. */
+const TargetScreens = Schema.Record(Schema.String, Schema.String)
+export type TargetScreens = typeof TargetScreens.Type
 
-export const lastAppliedTargetAtom = localStorageAtom(
-  'last-applied-target',
-  Schema.NullOr(LastAppliedTarget),
-  null,
-)
+export const targetScreensAtom = localStorageAtom('target-screens', TargetScreens, {})
