@@ -1,18 +1,9 @@
-import * as React from 'react'
 import { Monitor, Loader2, ChevronDown, Square } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
-import { lastAppliedTargetAtom } from '@/contexts/atoms/display-atoms'
-import { useAtom, useAtomValue } from '@effect/atom-react'
-import { dataOf, rpcQuery } from '@/lib/rpc'
+import { DropdownMenu, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import { useTargetScreen } from '@/hooks/use-target-screen'
 import { cn } from '@/lib/utils'
-import { resolveTargetScreen } from './wallpaper-actions.utils'
+import { DisplayMenuContent } from './display-menu-content'
 
 interface ApplyButtonProps {
   itemId: string
@@ -47,12 +38,9 @@ export function ApplyButton({
   variant = 'button',
   className,
 }: ApplyButtonProps) {
-  const displays = useAtomValue(rpcQuery('display.list'), dataOf)
-  const [lastApplied, setLastApplied] = useAtom(lastAppliedTargetAtom)
-  const activeScreenSet = React.useMemo(() => new Set(activeScreens), [activeScreens])
-  const isActive = activeScreenSet.size > 0
+  const { displays, targetScreen, setTargetScreen } = useTargetScreen(itemId)
+  const isActive = activeScreens.length > 0
 
-  const targetScreen = resolveTargetScreen(displays, lastApplied, itemId)
   // Show which screen Stop targets when it's not simply "everything"
   const stopLabel =
     displays && displays.length > 1 && activeScreens.length === 1
@@ -71,7 +59,7 @@ export function ApplyButton({
 
   // Remember the user's pick so the main button targets it next time
   const handleApplyTo = (screen?: string) => {
-    setLastApplied(screen ? { screen, itemId } : null)
+    setTargetScreen(screen)
     return onApply(screen)
   }
 
@@ -119,42 +107,11 @@ export function ApplyButton({
               <ChevronDown className="size-4" />
             </Button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="start" className="w-48">
-            {displays && displays.length > 0 && (
-              <>
-                {displays.map((display) => {
-                  const isDisplayActive = activeScreenSet.has(display.name)
-                  return (
-                    <DropdownMenuItem
-                      key={display.name}
-                      onClick={() =>
-                        isDisplayActive && onStop
-                          ? onStop(display.name)
-                          : handleApplyTo(display.name)
-                      }
-                    >
-                      {isDisplayActive ? (
-                        <Square className="size-4" />
-                      ) : (
-                        <Monitor className="size-4" />
-                      )}
-                      {isDisplayActive ? `Stop on ${display.name}` : display.name}
-                      {display.primary && (
-                        <span className="text-muted-foreground ml-auto text-xs">Primary</span>
-                      )}
-                    </DropdownMenuItem>
-                  )
-                })}
-                <DropdownMenuSeparator />
-              </>
-            )}
-            <DropdownMenuItem
-              onClick={() => (isActive && onStop ? onStop(activeScreens) : handleApplyTo())}
-            >
-              {isActive ? <Square className="size-4" /> : <Monitor className="size-4" />}
-              {isActive ? 'Stop all' : 'All displays'}
-            </DropdownMenuItem>
-          </DropdownMenuContent>
+          <DisplayMenuContent
+            activeScreens={activeScreens}
+            onApply={handleApplyTo}
+            onStop={onStop}
+          />
         </DropdownMenu>
       </div>
     </div>

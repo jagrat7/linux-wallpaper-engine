@@ -3,9 +3,8 @@ import { motion } from 'framer-motion'
 import { useNavigate, useSearch } from '@tanstack/react-router'
 import { type Wallpaper } from './wallpaper-card'
 import { GridHeader } from './wallpaper-grid-header'
-import { VirtualizedWallpaperGrid } from './virtualized-wallpaper-grid'
-import { WallpaperGridShell } from './wallpaper-grid-shell'
-import { AlertCircle, Blocks, FolderOpen } from 'lucide-react'
+import { ExpandingWallpaperGrid } from './expanding-wallpaper-grid'
+import { AlertCircle, Blocks } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { useWallpaperSearch } from '@/contexts/wallpaper-search-context'
 import { useWallpaperBackground } from '@/contexts/wallpaper-background-context'
@@ -17,7 +16,6 @@ import { useMemo, useEffect } from 'react'
 import { unsubscribedWorkshopIdsAtom } from '@/contexts/atoms/workshop-atoms'
 import { wallpaperKey } from '@wallpaperx/wallpaper-key'
 import { WallpaperActionDialogs } from './wallpaper-action-dialogs'
-import { WallpaperDetails } from './details-card/wallpaper-details'
 
 export function WallpaperGrid() {
   const { selectedWallpaper, setSelectedWallpaper, toggleWallpaper } = useWallpaperSelection()
@@ -93,9 +91,18 @@ export function WallpaperGrid() {
       ),
     [transformedWallpapers, unsubscribedWorkshopIds],
   )
-  const wallpapers: Wallpaper[] = useMemo(
+  const filteredWallpapers: Wallpaper[] = useMemo(
     () => filterAndSortWallpapers(visibleWallpapers, filterOptions),
     [visibleWallpapers, filterOptions],
+  )
+  // One opened from elsewhere, or before a filter that hides it, still needs a place to be open in
+  const wallpapers = useMemo(
+    () =>
+      selectedWallpaper &&
+      !filteredWallpapers.some(({ provider, id }) => wallpaperKey(provider, id) === selectedKey)
+        ? [selectedWallpaper, ...filteredWallpapers]
+        : filteredWallpapers,
+    [filteredWallpapers, selectedWallpaper, selectedKey],
   )
   const tagCounts = useMemo(
     () => countTags(visibleWallpapers, filterOptions),
@@ -163,10 +170,6 @@ export function WallpaperGrid() {
     void refetch()
   }
 
-  const handleUnsubscribe = () => {
-    setSelectedWallpaper(null)
-  }
-
   // Error state
   if (error) {
     return (
@@ -190,50 +193,31 @@ export function WallpaperGrid() {
     <div className="flex h-full flex-col">
       <GridHeader onRefresh={handleRefresh} isLoading={isFetching} tagCounts={tagCounts} />
 
-      <WallpaperGridShell
-        detailsKey={selectedKey}
-        details={
-          selectedWallpaper ? (
-            <WallpaperDetails
-              key={selectedKey}
-              wallpaper={selectedWallpaper}
-              actions={actions}
-              onClose={() => setSelectedWallpaper(null)}
-              onUnsubscribe={handleUnsubscribe}
-            />
-          ) : null
+      <ExpandingWallpaperGrid
+        wallpapers={wallpapers}
+        isLoading={isLoading || (isReadingColors && wallpapers.length === 0)}
+        compatibilityMap={compatibilityMap}
+        showCompatibilityDot={appSettings?.showCompatibilityDot ?? true}
+        selectedKey={selectedKey}
+        onCardClick={toggleWallpaper}
+        onClose={() => setSelectedWallpaper(null)}
+        actions={actions}
+        emptyMessage="No wallpapers found"
+        emptySubMessage={
+          searchQuery
+            ? 'Try a different search term'
+            : 'Install wallpapers from Steam Workshop via Wallpaper Engine'
         }
-      >
-        {(columns, width) => (
-          <VirtualizedWallpaperGrid
-            wallpapers={wallpapers}
-            isLoading={isLoading || (isReadingColors && wallpapers.length === 0)}
-            compatibilityMap={compatibilityMap}
-            showCompatibilityDot={appSettings?.showCompatibilityDot ?? true}
-            selectedKey={selectedKey}
-            onCardClick={toggleWallpaper}
-            actions={actions}
-            columns={columns}
-            width={width}
-            emptyIcon={FolderOpen}
-            emptyMessage="No wallpapers found"
-            emptySubMessage={
-              searchQuery
-                ? 'Try a different search term'
-                : 'Install wallpapers from Steam Workshop via Wallpaper Engine'
-            }
-            emptyAction={
-              // Only an empty library, not one a search or filter hides, points to the providers
-              transformedWallpapers.length > 0 ? undefined : (
-                <Button variant="outline" size="sm" onClick={() => navigate({ to: '/settings' })}>
-                  <Blocks />
-                  Providers
-                </Button>
-              )
-            }
-          />
-        )}
-      </WallpaperGridShell>
+        emptyAction={
+          // Only an empty library, not one a search or filter hides, points to the providers
+          transformedWallpapers.length > 0 ? undefined : (
+            <Button variant="outline" size="sm" onClick={() => navigate({ to: '/settings' })}>
+              <Blocks />
+              Providers
+            </Button>
+          )
+        }
+      />
       <WallpaperActionDialogs actions={actions} />
     </div>
   )

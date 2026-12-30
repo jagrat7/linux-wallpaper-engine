@@ -1,15 +1,14 @@
 import { createFileRoute } from '@tanstack/react-router'
-import { useEffect, useState } from 'react'
-import { useAtom } from '@effect/atom-react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { useAtom, useAtomValue } from '@effect/atom-react'
 import { Effect } from 'effect'
-import { PageHeader } from '@/components/page-header'
+import { ArrowLeft, RefreshCw } from 'lucide-react'
+import { IconButton } from '@/components/ui/icon-button'
 import { WorkshopToolbar } from '@/components/workshop/workshop-toolbar'
 import { WorkshopBrowseView } from '@/components/workshop/workshop-browse-view'
-import { WorkshopDiscoverView } from '@/components/workshop/workshop-discover-view'
-import { WorkshopDetailsPanel } from '@/components/workshop/workshop-details-panel'
+import { WorkshopConnectionPrompt } from '@/components/workshop/workshop-connection-prompt'
+import { WorkshopHome } from '@/components/workshop/workshop-home'
 import { WallpaperActionDialogs } from '@/components/wallpaper/wallpaper-action-dialogs'
-import { WallpaperGridShell } from '@/components/wallpaper/wallpaper-grid-shell'
-import { RefreshButton } from '@/components/wallpaper/refresh-button'
 import {
   useBrowseControls,
   useDebouncedWorkshopSearchQuery,
@@ -17,15 +16,20 @@ import {
 import { useWallpaperActions } from '@/hooks/use-wallpaper-actions'
 import { useWallpaperSelection } from '@/hooks/use-wallpaper-selection'
 import { useWallpaperBackground } from '@/contexts/wallpaper-background-context'
-import { call, refetch, runtime } from '@/lib/rpc'
-import { workshopModeAtom } from '@/contexts/atoms/workshop-atoms'
+import { SHIFTS } from '@/lib/page-motion'
+import { call, dataOf, refetch, rpcQuery, runtime } from '@/lib/rpc'
+import { cn } from '@/lib/utils'
 import { z } from 'zod'
-import { REMOTE_IDS } from '@wallpaperx/contracts/remote'
+import { REMOTE_IDS, type RemoteId, type RemoteSection } from '@wallpaperx/contracts/remote'
 import { wallpaperKey } from '@wallpaperx/wallpaper-key'
-import { BrowseProviderDropdown } from '@/components/workshop/browse-provider-dropdown'
-import { selectionOn } from '@/components/workshop/browse-source.utils'
+import {
+  looksForSomething,
+  selectionOn,
+  topicsOf,
+  type Topic,
+} from '@/components/workshop/browse-source.utils'
 
-// The provider whose catalog the page shows; Steam until another is picked
+// The provider whose catalog the page shows; Steam until another is picked, or Wallhaven while Steam is closed
 const browseSearchSchema = z.object({
   remote: z.enum(REMOTE_IDS).optional(),
 })
@@ -44,96 +48,145 @@ const refreshAtom = runtime.fn((_: void, get) =>
 )
 
 function WorkshopPage() {
-  const remote = Route.useSearch().remote ?? 'steam'
-  const selection = useWallpaperSelection()
-  const { setSelectedWallpaper, toggleWallpaper } = selection
-  // A wallpaper picked on another source does not carry over to this one, nor come back with it
-  const selectedWallpaper = selectionOn(selection.selectedWallpaper, remote)
-  if (selection.selectedWallpaper && !selectedWallpaper) setSelectedWallpaper(null)
-  const selectedKey = selectedWallpaper
-    ? wallpaperKey(selectedWallpaper.provider, selectedWallpaper.id)
-    : undefined
+  const steam = useAtomValue(rpcQuery('remote.status', { remote: 'steam' }), dataOf)
+  const remote =
+    Route.useSearch().remote ?? (steam?.state === 'unavailable' ? 'wallhaven' : 'steam')
+  const status = useAtomValue(rpcQuery('remote.status', { remote }), dataOf)
+  const {
+    selectedWallpaper: picked,
+    setSelectedWallpaper,
+    toggleWallpaper,
+  } = useWallpaperSelection()
   const actions = useWallpaperActions(remote)
-  const [mode, setMode] = useAtom(workshopModeAtom)
-  const { sort: workshopSortBy, filters } = useBrowseControls(remote)
-  const { debouncedSearchQuery } = useDebouncedWorkshopSearchQuery(remote)
+  const { controls, sort, setSort, filters, toggleFilter } = useBrowseControls(remote)
+  const { searchQuery, setSearchQuery, debouncedSearchQuery } =
+    useDebouncedWorkshopSearchQuery(remote)
   const { setSelectedUrl } = useWallpaperBackground()
   const [refreshing, refresh] = useAtom(refreshAtom)
-  const [refreshCount, setRefreshCount] = useState(0)
+  const page = useRef<HTMLDivElement>(null)
+  // The source whose whole catalog is shown, from a sort picked on its home view
+  const [allOf, setAllOf] = useState<RemoteId | null>(null)
 
-  const hasSearchQuery = (debouncedSearchQuery?.trim().length ?? 0) > 0
-  const showBrowse = mode === 'browse' || hasSearchQuery
+  const topics = controls ? topicsOf(controls) : []
+  const looksFor = debouncedSearchQuery.trim() !== '' || looksForSomething(filters)
+  const showsAll = looksFor || allOf === remote
+
+  const viewKey = [remote, showsAll, debouncedSearchQuery, JSON.stringify(filters), sort].join('|')
+  // What was open is not in the new view, or not in the same place
+  const [shownView, setShownView] = useState(viewKey)
+  if (shownView !== viewKey) {
+    setShownView(viewKey)
+    setSelectedWallpaper(null)
+  }
+  const selected = shownView === viewKey ? selectionOn(picked, remote) : null
+  const selectedKey = selected ? wallpaperKey(selected.provider, selected.id) : undefined
+  const close = useCallback(() => setSelectedWallpaper(null), [setSelectedWallpaper])
 
   // Sync selected wallpaper thumbnail as blurred page background
   useEffect(() => {
-    setSelectedUrl(selectedWallpaper?.thumbnail ?? null)
-  }, [selectedWallpaper, setSelectedUrl])
+    setSelectedUrl(selected?.thumbnail ?? null)
+  }, [selected, setSelectedUrl])
 
-  const viewKey = [remote, debouncedSearchQuery, JSON.stringify(filters), workshopSortBy].join('|')
+  const showAll = (all: boolean) => {
+    setAllOf(all ? remote : null)
+    page.current?.closest('main')?.scrollTo(0, 0)
+  }
+  const showAllBy = (value: string) => {
+    setSort(value)
+    showAll(true)
+  }
+  const isPicked = ({ pick }: Topic) =>
+    'search' in pick
+      ? searchQuery.trim() === pick.search
+      : (filters[pick.field.key]?.includes(pick.value) ?? false)
+  const pickedTopic = topics.find(isPicked)
+  const pickTopic = (topic: Topic) => {
+    const { pick } = topic
+    if ('search' in pick) setSearchQuery(isPicked(topic) ? '' : pick.search)
+    else toggleFilter(pick.field, pick.value)
+  }
 
-  const handleRefresh = () => {
-    setRefreshCount((count) => count + 1)
-    refresh()
+  const seeAll = ({ id, query }: RemoteSection) => {
+    const topic = topics.find((one) => one.id === id)
+    if (query.sort) return showAllBy(query.sort)
+    if (topic) pickTopic(topic)
+    page.current?.closest('main')?.scrollTo(0, 0)
   }
 
   return (
-    <div className="flex min-h-full flex-col p-6">
-      <PageHeader
-        title="Browse"
-        titleAddon={<BrowseProviderDropdown remote={remote} />}
-        action={<RefreshButton onClick={handleRefresh} isLoading={refreshing.waiting} />}
-        className="mb-0"
-      />
+    <div ref={page} className="min-h-full px-4">
+      <h1 className="sr-only">Browse</h1>
       <WorkshopToolbar
         remote={remote}
-        showBrowse={showBrowse}
-        onSelectDiscover={() => setMode('discover')}
-        onSelectBrowse={() => setMode('browse')}
-      />
-
-      <WallpaperGridShell
-        detailsKey={selectedKey}
-        details={
-          selectedWallpaper ? (
-            <WorkshopDetailsPanel
-              remote={remote}
-              wallpaper={selectedWallpaper}
-              actions={actions}
-              onClose={() => setSelectedWallpaper(null)}
-            />
-          ) : null
+        onSort={showAllBy}
+        end={
+          <IconButton
+            icon={RefreshCw}
+            aria-label="Refresh"
+            title="Refresh"
+            disabled={refreshing.waiting}
+            onClick={() => refresh()}
+            className={cn(refreshing.waiting && '[&>svg]:animate-spin')}
+          />
         }
-      >
-        {(columns, _width, fullColumns) => (
-          <div className="space-y-4">
-            {showBrowse ? (
-              <WorkshopBrowseView
+      />
+      {status?.state === 'unavailable' ? (
+        <WorkshopConnectionPrompt
+          remote={remote}
+          message={status.message ?? 'Try again in a moment.'}
+        />
+      ) : (
+        controls && (
+          <>
+            {showsAll ? (
+              <div>
+                {(pickedTopic || !looksFor) && (
+                  <div {...SHIFTS} className="mb-2 flex items-center gap-2">
+                    <IconButton
+                      icon={ArrowLeft}
+                      size="sm"
+                      aria-label="Back"
+                      title="Back"
+                      onClick={() => {
+                        if (pickedTopic) pickTopic(pickedTopic)
+                        showAll(false)
+                      }}
+                    />
+                    <h2 className="text-xl font-semibold">
+                      {pickedTopic?.title ??
+                        controls.sorts.find(({ value }) => value === sort)?.label}
+                    </h2>
+                  </div>
+                )}
+                <WorkshopBrowseView
+                  key={viewKey}
+                  remote={remote}
+                  searchQuery={debouncedSearchQuery}
+                  sortBy={sort}
+                  filters={filters}
+                  selectedKey={selectedKey}
+                  onCardClick={toggleWallpaper}
+                  onClose={close}
+                  actions={actions}
+                />
+              </div>
+            ) : (
+              <WorkshopHome
                 key={viewKey}
                 remote={remote}
-                searchQuery={debouncedSearchQuery}
-                sortBy={workshopSortBy}
+                sections={controls.sections}
+                sort={sort}
                 filters={filters}
                 selectedKey={selectedKey}
                 onCardClick={toggleWallpaper}
+                onClose={close}
                 actions={actions}
-                columns={columns}
-              />
-            ) : (
-              <WorkshopDiscoverView
-                key={`${viewKey}|${refreshCount}`}
-                remote={remote}
-                sortBy={workshopSortBy}
-                filters={filters}
-                selectedKey={selectedKey}
-                onCardClick={toggleWallpaper}
-                actions={actions}
-                columns={columns}
-                fullColumns={fullColumns}
+                onSeeAll={seeAll}
               />
             )}
-          </div>
-        )}
-      </WallpaperGridShell>
+          </>
+        )
+      )}
       <WallpaperActionDialogs actions={actions} />
     </div>
   )
