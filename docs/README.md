@@ -3,7 +3,7 @@
 
 [![GitHub Downloads](https://img.shields.io/github/downloads/jagrat7/linux-wallpaper-engine/total?style=for-the-badge&logo=linux&logoColor=white&label=Downloads)](https://github.com/jagrat7/linux-wallpaper-engine/releases) [![GitHub Release](https://img.shields.io/github/v/release/jagrat7/linux-wallpaper-engine?style=for-the-badge&logo=githubactions&logoColor=white)](https://github.com/jagrat7/linux-wallpaper-engine/releases/latest) [![GitHub Stars](https://img.shields.io/github/stars/jagrat7/linux-wallpaper-engine?style=for-the-badge&logo=starship&logoColor=white)](https://github.com/jagrat7/linux-wallpaper-engine/stargazers)
 
-This app aims to be a fully functional linux implementation of [Wallpaper Engine](https://store.steampowered.com/app/431960/Wallpaper_Engine/), which offers the best dynamic wallpapers. It uses [linux-wallpaperengine](https://github.com/Almamu/linux-wallpaperengine) to apply the wallpapers and [steamworks.js](https://github.com/ceifa/steamworks.js) to interact with the Steam Workshop.
+Run live [Wallpaper Engine](https://store.steampowered.com/app/431960/Wallpaper_Engine/) wallpapers and images on Linux, set a different one on each monitor, organize them into playlists, and build your own wallpapers in a built-in editor. It ships with [Lovely](https://github.com/jagrat7/lovely), our fork of [linux-wallpaperengine](https://github.com/Almamu/linux-wallpaperengine), to draw wallpapers, and uses [steamworks.js](https://github.com/ceifa/steamworks.js) for the Steam Workshop.
 
 ![Overview](preview.gif)
 
@@ -13,7 +13,6 @@ This app aims to be a fully functional linux implementation of [Wallpaper Engine
 
 - [Installation](#-installation)
 - [Features](#-features)
-- [Future Features](#-future-features)
 - [Contributing & Feedback](#-contributing--feedback)
 
 ---
@@ -21,9 +20,9 @@ This app aims to be a fully functional linux implementation of [Wallpaper Engine
 
 ### 1. Wallpaper Engine (Steam)
 
-You need to own and install [Wallpaper Engine](https://store.steampowered.com/app/431960/Wallpaper_Engine/) on Steam. Open Wallpaper Engine via Steam so the wallpapers are downloaded to your system.
+For Steam Workshop wallpapers and the Create editor, you need to own and install [Wallpaper Engine](https://store.steampowered.com/app/431960/Wallpaper_Engine/) on Steam. Open Wallpaper Engine via Steam so your subscribed wallpapers download to your system. Without it, you can still browse Wallhaven, dharmx and bjarneo or add your own local image folders.
 > [!NOTE]
-> If you use Arch btw, you can install everything with the command below and you can skip steps 2 & 3. It installs a prebuilt build of this app, plus [linux-wallpaperengine](https://github.com/Almamu/linux-wallpaperengine), which will take a few minutes to build.
+> If you use Arch btw, you can install the app with the command below and skip step 2. It installs a prebuilt build of this app.
 >
 > ```bash
 > yay -S wallpaperx-bin
@@ -31,33 +30,15 @@ You need to own and install [Wallpaper Engine](https://store.steampowered.com/ap
 >
 > Coming from `linux-wallpaper-engine-ux`? Run the same command and answer `y` when it asks to remove the old package.
 
-### 2. Install linux-wallpaperengine
-
-You need to go to the [linux-wallpaperengine repo](https://github.com/Almamu/linux-wallpaperengine) page and follow the build instructions to compile and install it. Please read carefully and make sure it supports your OS and configuration — if it doesn't, this app is useless. Wayland works with compositors that support wlr-layer-shell-unstable, while X11 requires XRandr and `--screen-root <screen_name>` (as shown in `xrandr`) and currently does not work if a compositor or desktop environment (e.g. GNOME, KDE, Nautilus) is drawing the background.
-
-If you installed via build from source, you need to copy(or symlink) the binary that was produced in the build directory. So it is accessible in your PATH:
-
-```bash
-sudo cp /<path>/<to>/<your_build>/linux-wallpaperengine /usr/local/bin/linux-wallpaperengine
-```
-
-Verify the installation:
-
-```bash
-linux-wallpaperengine --help
-```
-
-Test if it is working on your system by applying a wallpaper with the cli. For example (you will need to find your own path to the wallpaper file and the screen name):
-
-```bash
-linux-wallpaperengine --screen-root DP-2 --bg /home/$USER/.local/share/Steam/steamapps/workshop/content/431960/<wallpaper_id>
-```
-
-
-
-### 3. Linux Wallpaper Engine UI
+### 2. Linux Wallpaper Engine UI
 
 Grab the latest package from [GitHub Releases](https://github.com/jagrat7/linux-wallpaper-engine/releases) for your distro.
+
+Everything the app needs to draw wallpapers is inside: it ships with [Lovely](https://github.com/jagrat7/lovely), our build of linux-wallpaperengine, so there is nothing else to install. That makes it a large download. You need:
+
+- a 64-bit Intel or AMD computer
+- glibc 2.39 or newer: Arch, Fedora 40 or newer, Ubuntu 24.04 or newer, or Debian 13
+- a Wayland desktop that lets programs draw the background (`wlr-layer-shell`, as Hyprland, Sway and KDE Plasma do), or X11 with XRandr and no desktop environment drawing its own background
 
 > **Coming from the Flatpak?** It isn't built anymore. Its settings stay in its sandbox, so before you first open the new install, copy them to where other installs look. This leaves an existing profile alone:
 >
@@ -88,7 +69,7 @@ chmod +x linux-wallpaper-engine-x86_64.AppImage
 ./linux-wallpaper-engine-x86_64.AppImage
 ```
 
-Ubuntu 22.04 and later don't ship the FUSE 2 library AppImages need: install it with `sudo apt install libfuse2t64` (`libfuse2` on 22.04).
+Ubuntu 24.04 and later don't ship the FUSE 2 library AppImages need: install it with `sudo apt install libfuse2t64`.
 
 #### ZIP (Portable)
 
@@ -107,7 +88,7 @@ Recommended OS-specific installations:
 yay -S wallpaperx-bin
 ```
 
-This installs the prebuilt release, so nothing is compiled except the backend. Launch it as **wallpaperX** from your app launcher, or run `wallpaperx`. The old `linux-wallpaper-engine-ux` package is no longer maintained; the command above replaces it.
+This installs the prebuilt release, so nothing is compiled. Launch it as **wallpaperX** from your app launcher, or run `wallpaperx`. The old `linux-wallpaper-engine-ux` package is no longer maintained; the command above replaces it.
 
 #### Nix / NixOS (Flakes)
 
@@ -155,27 +136,31 @@ Then simply consume the package:
 
 ## ✨ Features
 
-- **Wallpaper Gallery** — Browse all your Steam Workshop wallpapers in a responsive, animated grid with thumbnails. You can add filters and sorts to make it easier to find the wallpapers you want.
-  - **Per-wallpaper Settings** — Save settings for each wallpaper individually.
-  - **Filtering, Sorting, and Searching**
+- **Wallpaper Gallery:** Browse your whole library in one grid: Steam Workshop wallpapers, Wallpaper Engine presets, your own Create projects, downloads from Wallhaven, dharmx and bjarneo, and local image folders you add in **Settings > Providers**.
+  - **Per-wallpaper Settings:** Override scaling, volume, mouse, parallax and particle settings per wallpaper, and adjust each wallpaper's own custom properties (sliders, toggles, dropdowns, colors, text and files).
+  - **Filtering, Sorting, and Searching:** Filter by type, tags, resolution, compatibility, age rating and color, search tags directly with `#tag`, and sort by name, date added, size or recent.
 
 ![Wallpaper Gallery](grid.png)
 
 
-- **Steam Workshop Integration (NEW!)** — Browse and subscribe to new wallpapers from the Steam Workshop.
+- **Browse:** Switch between **Steam Workshop**, **Wallhaven**, **dharmx** and **bjarneo** from a dropdown to discover, search and download wallpapers straight into your library. You can also add local folders of images in **Settings > Providers**; they are read in place without copying.
 
 ![Workshop Discover](workshop.png)
 
 
 <br />
 
-- **Playlists** — You can create and apply playlists to group wallpapers together and apply them to your monitors.
+- **Create:** Build your own wallpapers from a picture (including layered `.psd` files), a video, an animated GIF, a web page, or a blank 2D or 3D scene. Add layers, effects, text, particles, sound, puppets with bones and motions, and painted masks, or render a scene to a video file with `ffmpeg`. You can also open a Workshop wallpaper as a copy and edit that, and the original stays as it is. Create requires Wallpaper Engine installed through Steam, because it uses its effects and saves projects in its folder.
+
+<br />
+
+- **Playlists:** Group wallpapers into playlists shown as rows of pictures, set the rotation interval and shuffle, and drag wallpapers to change their order. The app runs playlist rotation itself on each monitor (existing Steam playlists are imported once without modifying Steam's config).
 
 ![Playlist Support](playlists.png)
 
 <br />
 
-- **Compatibility/Errors tracking** — You can manually tag the wallpapers as compatible or not from the settings or run the compatibility scanner to bulk-tag them, it's not 100% accurate but it will get you close. You can filter out wallpapers with errors or compatibility issues so you don't see them in the gallery.
+- **Compatibility/Errors tracking:** You can manually tag the wallpapers as compatible or not from the settings or run the compatibility scanner to bulk-tag them, it's not 100% accurate but it will get you close. You can filter out wallpapers with errors or compatibility issues so you don't see them in the gallery.
 
 ![Compatibility Tag](comp-tag.png)
 ![Compatibility Scanner](comp-scan.png)
@@ -184,28 +169,23 @@ Then simply consume the package:
 ![Debug Mode](debug-mode.png)
 <br />
 
-- **Multi-Monitor Support** — Detect all connected displays, apply different wallpapers per screen, and view your monitor layout at a glance
+- **Multi-Monitor Support:** See your monitors drawn to scale as they are arranged. Click one (or **All displays**) to choose a wallpaper or playlist, pick a random wallpaper, pause, or stop it.
 ![Multi-Monitor Support](displays.png)
 
 <br />
 
-- **Theming** — Choose from Light, Dark, Steam, Hard Light, or System themes
+- **Theming:** Choose from Light, Dark, Steam, Hard Light, or System themes
 ![Theming](dark.png)
 ![Theming](steam.png)
 ![Theming](light-mode.png)
 
 <br />
 
-- **Settings** — Comprehensive options to tailor the application to your needs:
+- **Settings:** Comprehensive options to tailor the application to your needs:
   
 ![Settings](settings.png)
 
-- **Single instance and start page** — Launching the app again brings the running window forward, even from the tray. `wallpaperx --page workshop` opens it on a page (`installed`, `workshop`, `playlists`, `displays` or `settings`), on a fresh start or in the running window.
-
-## 🔮 Future Features
-
-- A single installation for both the backend and the UI.
-- Make per-wallpaper settings dynamic.
+- **Single instance and start page:** Launching the app again brings the running window forward, even from the tray. `wallpaperx --page workshop` opens it on a page (`installed`, `workshop`, `playlists`, `create`, `displays` or `settings`), on a fresh start or in the running window.
 
 
 ## 🤝 Contributing & Feedback
