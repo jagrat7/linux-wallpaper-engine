@@ -86,7 +86,7 @@ color8 = "#585b70"
       expect.objectContaining({
         card: '#313244',
         accent: '#45475a',
-        mutedForeground: '#bac2de',
+        mutedForeground: '#cdd6f4',
         destructive: '#f38ba8',
         success: '#a6e3a1',
         warning: '#f9e2af',

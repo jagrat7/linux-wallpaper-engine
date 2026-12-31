@@ -283,7 +283,7 @@ export function FilterBar({
               barRef.current = bar
               return bar ? layOut(bar) : undefined
             }}
-            className="glass-bar group/bar focus-within:border-foreground/40 flex min-w-0 overflow-hidden rounded-xl [--bar-away:calc(-100%-1rem)] data-[rows=two]:flex-wrap"
+            className="glass-bar group/bar flex min-w-0 overflow-hidden rounded-xl [--bar-away:calc(-100%-1rem)] [--bar-border:var(--input-border)] focus-within:[--bar-border:var(--ring)] data-[rows=two]:flex-wrap"
           >
             {start && <div className="flex h-11 shrink-0 items-center gap-1.5 pl-3">{start}</div>}
             <div className="flex h-11 min-w-72 flex-auto items-center gap-1.5 pr-1.5 pl-3 group-data-[rows=two]/bar:min-w-56 group-data-[rows=two]/bar:flex-1">

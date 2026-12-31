@@ -267,7 +267,7 @@
 @utility glass-bar {
   background: color-mix(in oklch, var(--background) 91%, transparent);
   backdrop-filter: blur(22px) saturate(1.3);
-  border: 1px solid var(--border);
+  border: 1px solid var(--bar-border, var(--border));
 }
 
 /* Fades a scroller at an end that has more; one that fits has no timeline, so no fade */
