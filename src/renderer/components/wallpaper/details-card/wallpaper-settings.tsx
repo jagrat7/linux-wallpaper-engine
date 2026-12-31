@@ -2,6 +2,7 @@ import { RotateCcw, Settings } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { useAtom, useAtomSet, useAtomValue } from '@effect/atom-react'
 import { dataOf, rpcMutation, rpcQuery } from '@/lib/rpc'
+import { cn } from '@/lib/utils'
 import { GlobalProperties } from './property-settings/global-properties'
 import { engineFieldDefault } from './property-settings/global-prop-variants'
 import { CustomProperties } from './property-settings/custom-properties'
@@ -24,11 +25,13 @@ const resetAtom = rpcMutation('wallpaper.resetOverrides', {
 
 interface WallpaperSettingsProps {
   wallpaper: Wallpaper
+  /** The rows alone, where the panel around them is already about the settings. */
+  bare?: boolean
 }
 
 // Owns the per-wallpaper override state (queries + mutations) and assembles
 // the engine flag overrides and custom wallpaper properties sections.
-export function WallpaperSettings({ wallpaper }: WallpaperSettingsProps) {
+export function WallpaperSettings({ wallpaper, bare = false }: WallpaperSettingsProps) {
   const id = wallpaperKey(wallpaper.provider, wallpaper.id)
   // Only the settings the renderer for this kind reads; an image has its scaling and nothing else
   const capabilities = KIND_CAPABILITIES[wallpaper.kind]
@@ -66,18 +69,22 @@ export function WallpaperSettings({ wallpaper }: WallpaperSettingsProps) {
   const hasOverrides = overrides && Object.keys(overrides).length > 0
 
   return (
-    <div className="border-border mt-4 border-t pt-4">
-      <div className="flex w-full items-center text-sm font-medium">
-        <span className="text-muted-foreground flex items-center gap-2">
-          <Settings className="size-4" />
-          Settings
-        </span>
-      </div>
+    <div className={cn(!bare && 'border-border mt-4 border-t pt-4')}>
+      {!bare && (
+        <div className="flex w-full items-center text-sm font-medium">
+          <span className="text-muted-foreground flex items-center gap-2">
+            <Settings className="size-4" />
+            Settings
+          </span>
+        </div>
+      )}
 
-      <div className="mt-3 space-y-1">
-        <p className="text-muted-foreground px-1 pb-2 text-xs">
-          Override global settings for this wallpaper. Unset values use global defaults.
-        </p>
+      <div className={cn('space-y-1', !bare && 'mt-3')}>
+        {!bare && (
+          <p className="text-muted-foreground px-1 pb-2 text-xs">
+            Override global settings for this wallpaper. Unset values use global defaults.
+          </p>
+        )}
 
         <GlobalProperties
           fields={fields}

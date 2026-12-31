@@ -18,7 +18,7 @@ export function UnsubscribeButton({
     <Tooltip>
       <TooltipTrigger asChild>
         <Button
-          variant="outline"
+          variant="ghost"
           size="icon"
           className="hover:bg-destructive/10 hover:text-destructive shrink-0"
           onClick={onClick}

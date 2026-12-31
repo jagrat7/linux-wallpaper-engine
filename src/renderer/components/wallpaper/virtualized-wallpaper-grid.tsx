@@ -165,7 +165,6 @@ export function VirtualizedWallpaperGrid({
                 compatibilityStatus={compatibilityMap?.[key]}
                 showCompatibilityDot={showCompatibilityDot}
                 {...actions?.tileProps(wallpaper)}
-                onAction={actions?.onTileAction}
                 onClearError={actions?.clearError}
               />
               {renderCardOverlay?.(wallpaper)}

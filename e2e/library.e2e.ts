@@ -6,6 +6,7 @@ import {
   detailsPanel,
   machineTest,
   openDetails,
+  openPicture,
   settingRow,
   test,
 } from './fixture.ts'
@@ -37,7 +38,7 @@ test('lists, searches and opens the installed wallpapers', async ({ screen, elec
 
   await openDetails({ screen, electron }, aurora)
   const panel = detailsPanel({ electron })
-  await expect(panel.getByRole('button', /^Apply/)).toBeEnabled()
+  await expect(openPicture({ electron }, aurora).getByRole('button', /^Apply/)).toBeEnabled()
   await expect(panel).toContainText('Landscape')
   // The custom properties of its project.json, with their authored defaults
   await expect(settingRow({ electron }, 'Show clock', '#wallpaper-details')).toBeVisible()
@@ -85,12 +86,12 @@ previewTest(
     await expect(preview(aurora.title)).toHaveAttribute('src', still)
 
     await card.press('Enter')
-    await expect(detailsPanel({ electron })).toBeFocused()
-    await expect(detailsPanel({ electron }).getByRole('img', aurora.title)).toHaveAttribute(
-      'src',
-      original,
-    )
-    await electron.locator('#wallpaper-details button').first().press('Enter')
+    const picture = openPicture({ electron }, aurora)
+    await expect(picture).toBeFocused()
+    await expect(
+      electron.locator(`main [role="group"][aria-label="${aurora.title}"] img`),
+    ).toHaveAttribute('src', original)
+    await picture.getByRole('button', 'Close').press('Enter')
     await expect(card).toBeFocused()
     await expect(preview(aurora.title)).toHaveAttribute('src', original)
   },

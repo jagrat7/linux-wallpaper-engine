@@ -9,8 +9,7 @@ const WALLPAPER_DETAILS_MIN_WIDTH = 320 // matches the original Installed w-80 p
 const WALLPAPER_DETAILS_GAP = 16
 
 interface WallpaperGridShellProps {
-  /** `fullColumns` is the count without the details panel, so what is shown need not change when it opens. */
-  children: (columns: number, gridWidth: number, fullColumns: number) => ReactNode
+  children: (columns: number, gridWidth: number) => ReactNode
   details: ReactNode | null
   detailsKey?: Key
 }
@@ -49,9 +48,7 @@ export function WallpaperGridShell({ children, details, detailsKey }: WallpaperG
 
   return (
     <div ref={shellRef} className="flex flex-1 items-start">
-      <div className="h-fit min-w-0 flex-1">
-        {children(gridColumns, gridWidth, columnsForWidth(width, density))}
-      </div>
+      <div className="h-fit min-w-0 flex-1">{children(gridColumns, gridWidth)}</div>
 
       <aside
         className={cn(

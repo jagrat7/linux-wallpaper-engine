@@ -123,15 +123,15 @@ It needs an X display. Run it under `xvfb-run -a`, as CI does: without it, every
 
 | File | Covers |
 | --- | --- |
-| `library.e2e.ts` | The sample wallpapers are listed, the search narrows them, and a card opens the details panel with its tags and the custom properties of its `project.json`. |
+| `library.e2e.ts` | The sample wallpapers are listed, the search narrows them, and a tile's gear opens its settings with its tags and the custom properties of its `project.json`. |
 | `apply.e2e.ts` | A property override is saved to `wallpaper_overrides`. Apply to screen A spawns one backend whose argv is exactly `--screen-root`, `--bg`, the default settings' flags, `--assets-dir` and `--set-property`. The status bar shows the title, and `screen_state` and `last_applied_at` record it. The button on a wallpaper's tile applies it to every screen without opening its details, and then stops it. |
 | `stop.e2e.ts` | With backends on A and B, and decoys on a lookalike screen, in a window and in another program naming A, Stop in the status bar kills only A's backend. |
 | `pause-mute.e2e.ts` | Pause sends SIGSTOP and saves `paused`, Resume sends SIGCONT. Mute restarts the backend with `--silent` and saves `silent`; Unmute takes it out again. |
 | `restart.e2e.ts` | B's backend is killed: the app forgets B at once. A backend left on A from outside the app is cleared by `app.restart()`, which starts A once with the same argv and doesn't bring B back. |
 | `playlists.e2e.ts` | Create a playlist in the editor (`playlists`, `playlist_items`), keep it across a relaunch, apply it (the first wallpaper's `--bg`, and Steam's `config.json` never written), step to the next, pause and resume it, stop it, delete it. |
 | `settings.e2e.ts` | Launch on startup, Maximum FPS and Scaling are saved, survive a relaunch, and reach the next backend (`--fps 30 --scaling fit`). The autostart entry's `Exec=` starts this binary, and turning the setting off removes it. Turning Mouse interaction off saves `disableMouse`, and `Tiles` in the sort menu saves the tile size and leaves the menu open. |
-| `engine-unavailable.e2e.ts` | With no `lovely` to run, Apply in the details panel says `Lovely could not start`, and leaves no backend, no saved screen and a working app. |
-| `providers.e2e.ts` | Settings → Providers lists the five providers, each with Configure as its one button and nothing to install. Browse's dropdown lists its four sources, and a source starts with no search. |
+| `engine-unavailable.e2e.ts` | With no `lovely` to run, Apply on the open wallpaper says `Lovely could not start`, and leaves no backend, no saved screen and a working app. |
+| `providers.e2e.ts` | Settings → Providers lists the five providers, each with Configure as its one button and nothing to install. Browse's bar lists its four sources, and a source starts with no search. |
 
 ### The fixture: `e2e/fixture.ts`
 
@@ -208,10 +208,10 @@ Bombadil bundles the spec itself, so it imports only from `@antithesishq/bombadi
 | `barHighlightsCurrentPage` | At most one bottom bar button is active, and on `/`, `/playlists`, `/displays` and `/settings` it is that page's. |
 | `atMostOneHeading` | `<main>` holds at most one `<h1>`. |
 | `noRouterErrorScreen` | No TanStack Router error screen ("Something went wrong!") or not-found screen ("Not Found"), and `#root` is never emptied by a render crash. |
-| `browseListsItsSources` | Browse's source menu, when open, lists Steam Wallpaper Engine, Wallhaven, dharmx and bjarneo, in that order, and only them. |
-| `newSourceStartsWithNoSearch` | Right after Browse shows another source (by its menu, the bottom bar or Back), the search box is empty. |
+| `browseListsItsSources` | Browse's bar, when shown, lists Steam Wallpaper Engine, Wallhaven, dharmx and bjarneo, in that order, and only them. |
+| `newSourceStartsWithNoSearch` | Right after Browse shows another source (by its bar, the bottom bar or Back), the search box is empty. |
 | `providersHaveOneButtonEach` | Settings lists all five providers once it has loaded them, each row with one button. |
-| `explore` | Bombadil's `defaultActions`, without clicks on buttons that leave the machine: the updater (`Update now`, `Restart to update`, `Try again`, `View release`), installers (`Install`, `Reinstall`, `Uninstall`, `Update`, `How to install`), Steam (`Download`, `Unsubscribe`, `Open in Steam`) and `Copy`, which writes the X clipboard. |
+| `explore` | Bombadil's `defaultActions`, without clicks on buttons that leave the machine: the updater (`Update now`, `Restart to update`, `Try again`, `View release`), installers (`Install`, `Reinstall`, `Uninstall`, `Update`, `How to install`), Steam (`Download`, `Unsubscribe`, `Open in Steam`, `Open its Workshop page`, starting Steam from Browse) and `Copy`, which writes the X clipboard. |
 
 ### A failure
 

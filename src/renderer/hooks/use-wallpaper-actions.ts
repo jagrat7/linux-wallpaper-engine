@@ -13,13 +13,11 @@ import {
   useAtomCall,
 } from '@/lib/rpc'
 import type { AppRpc, RpcInput } from '../../shared/rpc'
-import { lastAppliedTargetAtom } from '@/contexts/atoms/display-atoms'
 import {
   removeUnsubscribedWorkshopIdAtom,
   unsubscribedWorkshopIdsAtom,
 } from '@/contexts/atoms/workshop-atoms'
 import {
-  resolveTargetScreen,
   wallpaperAction,
   type WallpaperState,
 } from '@/components/wallpaper/wallpaper-actions.utils'
@@ -28,6 +26,7 @@ import { wallpaperKey } from '@wallpaperx/wallpaper-key'
 import { WALLPAPER_APPLY_FAILED_MESSAGE, type Wallpaper } from '@wallpaperx/contracts/wallpaper'
 
 const NONE: ReadonlySet<string> = new Set()
+const NO_SCREENS: string[] = []
 const NO_ERRORS: ReadonlyMap<string, string> = new Map()
 const keyOf = (wallpaper: Wallpaper) => wallpaperKey(wallpaper.provider, wallpaper.id)
 const including = (key: string) => (keys: ReadonlySet<string>) => new Set(keys).add(key)
@@ -88,14 +87,12 @@ export function useWallpaperActions(remote?: RemoteId) {
   const [errors, setErrors] = useState(NO_ERRORS)
   const [debugScreen, setDebugScreen] = useState<string | null>(null)
 
-  const lastApplied = useAtomValue(lastAppliedTargetAtom)
   const unsubscribedWorkshopIds = useAtomValue(unsubscribedWorkshopIdsAtom)
   const stop = useAtomSet(stopAtom, { mode: 'promise' })
   const setWallpaper = useAtomCall(applyCalls)
   const startDownload = useAtomCall(downloadCalls)
 
   const settings = useAtomValue(rpcQuery('settings.get'), dataOf)
-  const displays = useAtomValue(rpcQuery('display.list'), dataOf)
   const library = useAtomValue(
     rpcQuery('wallpaper.getWallpapers', undefined, { enabled: remote !== undefined }),
     dataOf,
@@ -104,7 +101,13 @@ export function useWallpaperActions(remote?: RemoteId) {
     rpcQuery('remote.status', { remote: remote ?? 'steam' }, { enabled: remote !== undefined }),
     dataOf,
   )
-  const activeWallpapers = useAtomValue(rpcQuery('wallpaper.getActiveWallpaper'), dataOf) ?? []
+  const activeWallpapers = useAtomValue(rpcQuery('wallpaper.getActiveWallpaper'), dataOf)
+  const screensByPath = useMemo(() => {
+    const screens = new Map<string, string[]>()
+    for (const { screen, wallpaper } of activeWallpapers ?? [])
+      screens.set(wallpaper.backgroundId, [...(screens.get(wallpaper.backgroundId) ?? []), screen])
+    return screens
+  }, [activeWallpapers])
 
   const installedPaths = useMemo(
     () => new Map(library?.wallpapers.map((wallpaper) => [keyOf(wallpaper), wallpaper.path])),
@@ -120,9 +123,7 @@ export function useWallpaperActions(remote?: RemoteId) {
     const download = remoteStatus?.downloads.find(({ id }) => id === wallpaper.id)
     return {
       path,
-      activeScreens: activeWallpapers
-        .filter((active) => path !== null && active.wallpaper.backgroundId === path)
-        .map(({ screen }) => screen),
+      activeScreens: (path !== null && screensByPath.get(path)) || NO_SCREENS,
       isApplying: applying.has(key),
       downloadPercent:
         !path && (download || downloading.has(key))
@@ -176,50 +177,41 @@ export function useWallpaperActions(remote?: RemoteId) {
     }
   }
 
-  const runTile = (wallpaper: Wallpaper) => {
-    const state = stateOf(wallpaper)
-    switch (wallpaperAction(wallpaper, state)) {
-      case 'apply':
-        return apply(
-          wallpaper,
-          resolveTargetScreen(displays, lastApplied, state.path ?? '') ?? undefined,
-        )
-      case 'stop':
-        return stop(state.activeScreens)
-      case 'download':
-        return download(wallpaper)
-      default:
-        return undefined
-    }
-  }
-  const latestRunTile = useRef(runTile)
+  const latest = useRef({ apply, download })
   useEffect(() => {
-    latestRunTile.current = runTile
+    latest.current = { apply, download }
   })
+  const onApply = useCallback(
+    (wallpaper: Wallpaper, screen?: string) => latest.current.apply(wallpaper, screen),
+    [],
+  )
+  const onDownload = useCallback((wallpaper: Wallpaper) => {
+    void latest.current.download(wallpaper)
+  }, [])
 
   return {
+    /** The catalog the page browses. */
+    remote,
     stateOf,
     apply,
     stop,
     download,
     fail,
     clearError,
-    /** What `wallpaper`'s tile shows, as plain values so that an unchanged tile does not render again. */
+    /** What `wallpaper`'s tile shows and does. Nothing in it changes until the tile does, so that it does not render again. */
     tileProps: (wallpaper: Wallpaper) => {
-      const state = stateOf(wallpaper)
-      const action = wallpaperAction(wallpaper, state)
+      const { path, activeScreens, downloadPercent, error, ...state } = stateOf(wallpaper)
       return {
-        action,
-        downloadPercent: state.downloadPercent,
-        targetScreen:
-          action === 'apply' ? resolveTargetScreen(displays, lastApplied, state.path ?? '') : null,
-        error: state.error,
+        action: wallpaperAction(wallpaper, { path, activeScreens, downloadPercent, ...state }),
+        path,
+        activeScreens,
+        downloadPercent,
+        error,
+        onApply,
+        onStop: stop,
+        onDownload,
       }
     },
-    /** Runs a tile's button. Stays the same function, for the same reason. */
-    onTileAction: useCallback((wallpaper: Wallpaper) => {
-      void latestRunTile.current(wallpaper)
-    }, []),
     debugScreen,
     closeDebugLog: () => setDebugScreen(null),
   }

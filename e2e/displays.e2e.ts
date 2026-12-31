@@ -17,7 +17,7 @@ test('picks, pauses and stops wallpapers per display and on all of them', async 
   const pick = async (title: string) => {
     await main.getByRole('button', 'Choose wallpaper').tap()
     const dialog = screen.getByRole('dialog', 'Choose a wallpaper')
-    await dialog.getByRole('heading', title, { level: 3 }).tap()
+    await dialog.getByRole('button', title, { exact: true }).tap()
     await expect(dialog).not.toBeVisible()
   }
   const shown = (name: string) =>
@@ -64,7 +64,7 @@ test('agrees with the bottom bar about displays that pause together', async ({
   await screen.getByRole('button', 'Displays').tap()
   await main.getByRole('button', 'All displays').tap()
   await main.getByRole('button', 'Choose wallpaper').tap()
-  await screen.getByRole('dialog').getByRole('heading', aurora.title, { level: 3 }).tap()
+  await screen.getByRole('dialog').getByRole('button', aurora.title, { exact: true }).tap()
   await expectBoth('', 'Pause wallpaper')
 
   await map.getByRole('button', new RegExp(`^${machine.screenA}`)).tap()
@@ -88,7 +88,7 @@ test('keeps a deleted playlist playing, without settings that would stop it', as
   await screen.getByRole('button', 'Playlists').tap()
   await screen.getByRole('button', 'New playlist').tap()
   await screen.getByRole('textbox', 'Playlist Name').fill('Evening rotation')
-  await screen.getByRole('heading', aurora.title, { level: 3 }).tap()
+  await screen.getByRole('button', aurora.title, { exact: true }).tap()
   await screen.getByRole('button', 'Save').tap()
   await expect(screen.getByRole('heading', 'Evening rotation')).toBeVisible()
 
@@ -126,7 +126,7 @@ imageTest(
   async ({ app, screen, electron, machine }) => {
     const main = electron.locator('main')
     const card = (title: string) =>
-      screen.getByRole('dialog').getByRole('heading', title, { level: 3 })
+      screen.getByRole('dialog').getByRole('button', title, { exact: true })
     const relaunchWith = async (settings: Partial<AppSettings>) => {
       const file = path.join(machine.userData, 'settings.json')
       fs.writeFileSync(file, JSON.stringify({ ...machine.settings(), ...settings }))

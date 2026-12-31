@@ -1,4 +1,4 @@
-import type { LastAppliedTarget } from '@/contexts/atoms/display-atoms'
+import type { TargetScreens } from '@/contexts/atoms/display-atoms'
 import type { Wallpaper } from '@wallpaperx/contracts/wallpaper'
 
 /** What a tile's button does now. `applying` and `downloading` are under way, so it waits. */
@@ -31,21 +31,21 @@ export function wallpaperAction(
 }
 
 /**
- * The screen Apply targets, or null for all of them. `lastApplied` is the user's
- * remembered pick, which counts only for the wallpaper or playlist it was applied to.
+ * The screen Apply targets, or null for all of them. `screens` holds the
+ * user's pick for each wallpaper and playlist.
  */
 export function resolveTargetScreen(
   displays: { name: string }[] | undefined,
-  lastApplied: LastAppliedTarget | null,
+  screens: TargetScreens,
   itemId: string,
 ): string | null {
-  // The remembered screen belongs to a different wallpaper/playlist
-  if (!lastApplied || lastApplied.itemId !== itemId) return null
+  const picked = Object.hasOwn(screens, itemId) ? screens[itemId] : null
+  if (!picked) return null
   // Trust the stored pick while displays are still loading so the
   // button label stays stable across app restarts
-  if (!displays) return lastApplied.screen
+  if (!displays) return picked
   // Single display: targeting is meaningless, use the all-displays default
   if (displays.length <= 1) return null
   // Stored screen may have been unplugged — fall back to all displays
-  return displays.some((d) => d.name === lastApplied.screen) ? lastApplied.screen : null
+  return displays.some((d) => d.name === picked) ? picked : null
 }

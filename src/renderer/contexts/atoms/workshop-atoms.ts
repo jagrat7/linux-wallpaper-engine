@@ -1,18 +1,20 @@
-import { Schema } from 'effect'
 import { Atom } from 'effect/reactivity'
 import { DEFAULT_SETTINGS } from '@wallpaperx/contracts/app'
 import type { WorkshopSortBy } from '@wallpaperx/contracts/workshop'
 import type { AgeRating, WallpaperFilterType } from '@wallpaperx/contracts/wallpaper'
 import type { BrowseQuery, RemoteId } from '@wallpaperx/contracts/remote'
 import type { BrowseSearch } from '@/components/workshop/browse-source.utils'
-import { localStorageAtom } from '@/lib/rpc'
+import { rpcQuery } from '@/lib/rpc'
 
 const keep = Atom.keepAlive
 
-const WorkshopMode = Schema.Literals(['discover', 'browse'])
-export type WorkshopMode = typeof WorkshopMode.Type
-
-export const workshopModeAtom = localStorageAtom('workshop-mode', WorkshopMode, 'discover')
+/** Several one-shot pages of `remote`, read together; equal inputs share one atom. */
+export const previewsAtom = Atom.family(
+  ({ remote, queries }: { remote: RemoteId; queries: BrowseQuery[] }) =>
+    Atom.make((get) =>
+      queries.map((query) => get(rpcQuery('remote.browse', { remote, query }, { retry: false }))),
+    ),
+)
 
 // The Browse search, with the source it was typed for
 export const workshopSearchQueryAtom = Atom.make<BrowseSearch>({ remote: 'steam', query: '' }).pipe(

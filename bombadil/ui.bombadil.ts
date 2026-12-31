@@ -15,7 +15,7 @@ export {
 const STABLE_PAGES = ['Installed', 'Browse', 'Create', 'Playlists', 'Displays', 'Settings']
 const BAR_PAGES = 6
 
-// Browse's sources, in the order its menu lists them, and the providers in Settings
+// Browse's sources, in the order its bar shows them, and the providers in Settings
 const SOURCES = ['Steam Wallpaper Engine', 'Wallhaven', 'dharmx', 'bjarneo']
 const PROVIDERS = 5
 
@@ -33,7 +33,7 @@ const ROUTES = [
 ]
 
 const LEAVES_THE_MACHINE =
-  /^(update now|restart to update|try again|view release|install|reinstall|uninstall|update|unsubscribe|download|open in steam|copy|how to install)\b/i
+  /^(steam wallpaper engine, start steam|update now|restart to update|try again|view release|install|reinstall|uninstall|update|unsubscribe|download|open in steam|open its workshop page|copy|how to install)\b/i
 
 const ui = extract((state) => {
   const doc = state.document
@@ -48,12 +48,11 @@ const ui = extract((state) => {
   const active = buttons
     .filter((button) => button.getAttribute('aria-current') === 'page')
     .map((button) => button.getAttribute('aria-label') ?? '')
-  // Browse's source, from its menu button, and its search box, which render together
-  const sourceButton = doc.querySelector('main button[aria-label^="Provider: "]')
+  // Browse's sources and its search box, which render together. A label can end in ", start Steam"
+  const nameOf = (button: Element) => (button.getAttribute('aria-label') ?? '').split(',')[0]
+  const sourceButtons = [...doc.querySelectorAll('main [aria-label="Source"] button')]
+  const source = sourceButtons.find((button) => button.getAttribute('aria-pressed') === 'true')
   const search = doc.querySelector<HTMLInputElement>('main input[placeholder^="Search "]')
-  const menuItems = [...doc.querySelectorAll('[role="menu"] [role="menuitem"]')].map(
-    (item) => item.textContent?.trim() ?? '',
-  )
   const providerRows = [...doc.querySelectorAll('#providers div.justify-between')]
   return {
     mounted: buttons.length > 0,
@@ -68,10 +67,9 @@ const ui = extract((state) => {
     ),
     h1s: doc.querySelectorAll('main h1').length,
     crashed: routerErrorScreen || reactUnmounted,
-    source: sourceButton?.getAttribute('aria-label')?.slice('Provider: '.length) ?? null,
-    search: sourceButton ? (search?.value ?? null) : null,
-    // The open menu's items when it is Browse's source menu
-    sourceMenu: menuItems.includes(SOURCES[0]) && menuItems.includes(SOURCES[1]) ? menuItems : null,
+    source: source ? nameOf(source) : null,
+    search: source ? (search?.value ?? null) : null,
+    sources: sourceButtons.map(nameOf),
     providerRows: providerRows.length,
     // The buttons in each provider row: Configure, Install, Update, Cancel and the rest
     rowButtons: providerRows.map((row) => row.querySelectorAll(':scope > div button').length),
@@ -113,14 +111,14 @@ export const atMostOneHeading = always(() => ui.current.h1s <= 1)
 /** No router error or not-found screen, and React never unmounts the whole app. */
 export const noRouterErrorScreen = always(() => !ui.current.crashed)
 
-/** Browse's source menu lists its four sources, in order, and only them. */
+/** Browse shows its four sources, in order, and only them. */
 export const browseListsItsSources = always(
-  () => ui.current.sourceMenu === null || ui.current.sourceMenu.join('|') === SOURCES.join('|'),
+  () => ui.current.sources.length === 0 || ui.current.sources.join('|') === SOURCES.join('|'),
 )
 
 /**
  * A search typed on one source is never shown on another: right after Browse
- * shows a different source, by its menu, the bottom bar or Back, the box is empty.
+ * shows a different source, by its bar, the bottom bar or Back, the box is empty.
  */
 export const newSourceStartsWithNoSearch = always(() => {
   const before = ui.current.source
