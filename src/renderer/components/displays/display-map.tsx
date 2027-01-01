@@ -74,7 +74,7 @@ export function DisplayMap({ screens, isSelected, onSelect }: DisplayMapProps) {
                 />
               ) : (
                 <span className="flex size-full items-center justify-center">
-                  <Monitor className="text-muted-foreground/50 size-8" />
+                  <Monitor className="text-muted-foreground size-8" />
                 </span>
               )}
               <span className="bg-background/80 text-foreground absolute top-1.5 left-1.5 flex max-w-[calc(100%_-_0.75rem)] items-center gap-1 rounded-md px-1.5 py-0.5 text-xs font-medium">

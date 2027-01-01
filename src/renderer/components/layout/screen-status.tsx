@@ -20,7 +20,7 @@ const stopPlaylistAtom = rpcMutation('playlist.stop', {
 const stepAtom = rpcMutation('playlist.step')
 const pauseAtom = rpcMutation('wallpaper.pause')
 const resumeAtom = rpcMutation('wallpaper.resume')
-const button = 'text-foreground/90 hover:bg-foreground/5 shrink-0'
+const button = 'text-foreground hover:bg-foreground/5 shrink-0'
 
 interface ScreenStatusProps {
   screen: string
@@ -49,7 +49,7 @@ export function ScreenStatus({ screen, wallpaper, playlist }: ScreenStatusProps)
         <Monitor className="text-muted-foreground mx-3 size-5 shrink-0" />
         <div className="hidden min-w-0 flex-col text-xs @min-[10rem]:flex">
           <span className="truncate text-[0.8125rem]">No active wallpaper</span>
-          <span className="text-foreground/80 truncate">{screen}</span>
+          <span className="text-muted-foreground truncate">{screen}</span>
         </div>
       </div>
     )
@@ -100,7 +100,7 @@ export function ScreenStatus({ screen, wallpaper, playlist }: ScreenStatusProps)
         onClick={() => (playlist ? navigate({ to: '/playlists' }) : openDetails())}
         aria-label={name}
         title={`${name}\n${screen}`}
-        className="focus-visible:ring-ring hover:bg-foreground/5 flex h-full min-w-0 flex-1 items-center text-left transition-colors focus-visible:ring-2 focus-visible:outline-none focus-visible:ring-inset"
+        className="group/screen focus-visible:ring-ring hover:bg-foreground/5 flex h-full min-w-0 flex-1 items-center text-left transition-colors focus-visible:ring-2 focus-visible:outline-none focus-visible:ring-inset"
       >
         <WallpaperThumbnail
           src={wallpaper.thumbnail && picture?.url}
@@ -112,7 +112,7 @@ export function ScreenStatus({ screen, wallpaper, playlist }: ScreenStatusProps)
             {playlist && <ListVideo className="size-3.5 shrink-0" />}
             <span className="truncate">{title}</span>
           </span>
-          <span className="text-foreground/80 truncate">
+          <span className="text-muted-foreground group-hover/screen:text-foreground truncate">
             {playlist ? `${playlist.name} · ${screen}` : screen}
           </span>
         </div>

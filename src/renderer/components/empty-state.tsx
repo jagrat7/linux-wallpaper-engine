@@ -22,7 +22,7 @@ export function EmptyState({ className, icon: Icon, title, description, action }
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.35, ease: 'easeOut' }}
     >
-      <Icon className="mb-4 size-12 opacity-50" aria-hidden />
+      <Icon className="mb-4 size-12 opacity-70" aria-hidden />
       <p className="text-foreground font-medium">{title}</p>
       {description && (
         <p className="mt-1 max-w-md text-center text-sm leading-relaxed">{description}</p>

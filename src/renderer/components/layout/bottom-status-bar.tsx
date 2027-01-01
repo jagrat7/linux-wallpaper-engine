@@ -46,7 +46,7 @@ export function StatusBar() {
         title={settings?.silent ? 'Unmute' : 'Mute'}
         disabled={activeWallpapers.length === 0 || !settings}
         onClick={() => settings && updateSettings({ silent: !settings.silent })}
-        className="text-foreground/90 hover:bg-foreground/5 mx-1.5 shrink-0"
+        className="text-foreground hover:bg-foreground/5 mx-1.5 shrink-0"
       />
     </div>
   )

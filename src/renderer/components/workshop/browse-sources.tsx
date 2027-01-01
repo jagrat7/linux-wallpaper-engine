@@ -40,7 +40,7 @@ export function BrowseSources({ remote }: { remote: RemoteId }) {
             }}
             className="text-muted-foreground hover:text-foreground aria-pressed:bg-foreground/10 aria-pressed:text-foreground focus-visible:ring-ring flex size-8 items-center justify-center rounded-md transition-colors focus-visible:ring-1 focus-visible:outline-none disabled:opacity-50"
           >
-            <ProviderIcon id={id} className={cn('size-4', starts && 'opacity-40')} />
+            <ProviderIcon id={id} className={cn('size-4', starts && 'opacity-65')} />
           </button>
         )
       })}

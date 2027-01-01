@@ -27,7 +27,7 @@ export function ExposeToggle({
           className={cn(
             'size-6 [&>svg]:size-3.5',
             !exposed &&
-              'opacity-40 group-focus-within/row:opacity-100 group-hover/row:opacity-100 focus-visible:opacity-100',
+              'opacity-70 group-focus-within/row:opacity-100 group-hover/row:opacity-100 focus-visible:opacity-100',
           )}
           onClick={onToggle}
         />

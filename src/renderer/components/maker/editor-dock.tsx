@@ -190,11 +190,11 @@ export function EditorDock({
                           type="button"
                           key={layer.id}
                           onClick={() => pick(layer.id)}
-                          className="hover:bg-accent flex w-full items-center gap-2 rounded px-2 py-1.5"
+                          className="group/layer hover:bg-accent flex w-full items-center gap-2 rounded px-2 py-1.5"
                         >
                           <Icon className="size-3.5 shrink-0" />
                           <span className="truncate">{layerLabel(layer)}</span>
-                          <span className="text-muted-foreground ml-auto truncate">
+                          <span className="text-muted-foreground group-hover/layer:text-foreground ml-auto truncate">
                             {fileOf(layer)}
                           </span>
                         </button>

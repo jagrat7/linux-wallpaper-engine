@@ -41,7 +41,14 @@ export function SettingListRow({
         className="flex min-w-0 flex-1 items-baseline gap-2 py-1.5 text-left text-xs"
       >
         <span className="min-w-0 truncate">{title}</span>
-        <span className="text-muted-foreground ml-auto shrink-0">{label}</span>
+        <span
+          className={cn(
+            'ml-auto shrink-0',
+            !picked && 'text-muted-foreground group-hover/row:text-foreground',
+          )}
+        >
+          {label}
+        </span>
       </button>
       <IconButton
         icon={X}

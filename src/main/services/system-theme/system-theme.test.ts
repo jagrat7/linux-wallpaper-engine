@@ -122,7 +122,7 @@ const omarchyPalette = (colors: OmarchyColors) => {
     primary,
     accent: c.selection ?? primary,
     accentForeground: c.selection_foreground ?? c.color15 ?? c.foreground,
-    mutedForeground: c.muted ?? c.color7 ?? c.color8 ?? c.foreground,
+    mutedForeground: c.foreground,
     destructive: c.red ?? c.color1,
     success: c.green ?? c.color2,
     warning: c.yellow ?? c.color3,

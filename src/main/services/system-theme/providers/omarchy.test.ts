@@ -52,7 +52,7 @@ green = "#4a2fd0"
         primary: '#3264eb',
         primaryForeground: '#fafafa',
         accent: '#d0d0d0',
-        mutedForeground: '#9e9e9e',
+        mutedForeground: '#757575',
         sidebar: '#fafafa',
         sidebarForeground: '#212121',
         sidebarAccent: '#d0d0d0',
@@ -86,7 +86,7 @@ color8 = "#585b70"
       expect.objectContaining({
         card: '#313244',
         accent: '#45475a',
-        mutedForeground: '#bac2de',
+        mutedForeground: '#cdd6f4',
         destructive: '#f38ba8',
         success: '#a6e3a1',
         warning: '#f9e2af',

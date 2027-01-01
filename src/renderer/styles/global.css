@@ -24,17 +24,20 @@
   --popover-foreground: oklch(0.285 0.03 120);
   --primary: oklch(0.299 0.024 119.3);
   --primary-foreground: oklch(0.99 0.005 110);
+  --primary-text: var(--primary);
   --secondary: oklch(0.95 0.008 110);
   --secondary-foreground: oklch(0.285 0.03 120);
   --muted: oklch(0.95 0.008 110);
-  --muted-foreground: oklch(0.5 0.0225 120);
+  --muted-foreground: oklch(0.401 0.023 120.4);
   --accent: oklch(0.95 0.008 110);
   --accent-foreground: oklch(0.285 0.03 120);
-  --destructive: oklch(0.577 0.245 27.325);
-  --destructive-foreground: oklch(0.577 0.245 27.325);
+  --destructive: oklch(0.454 0.186 28.5);
+  --destructive-foreground: oklch(1 0 0);
+  --destructive-text: oklch(0.37 0.152 28.7);
   --border: oklch(84.865% 0.00952 113.414);
   --input: oklch(0.9 0.01 110);
-  --ring: oklch(0.65 0.02 110);
+  --input-border: oklch(0.601 0.01 106.7);
+  --ring: oklch(0.602 0.021 110.3);
   --chart-1: oklch(0.646 0.222 41.116);
   --chart-2: oklch(0.6 0.118 184.704);
   --chart-3: oklch(0.398 0.07 227.392);
@@ -50,8 +53,10 @@
   --sidebar-ring: oklch(0.65 0.02 110);
   --success: oklch(0.7 0.2 145);
   --success-foreground: oklch(1 0 0);
+  --success-text: oklch(0.368 0.116 145);
   --warning: oklch(0.75 0.18 75);
   --warning-foreground: oklch(1 0 0);
+  --warning-text: oklch(0.387 0.084 70.4);
 }
 
 /* Hard light theme */
@@ -64,17 +69,20 @@
   --popover-foreground: oklch(0.145 0 0);
   --primary: oklch(0.205 0 0);
   --primary-foreground: oklch(0.985 0 0);
+  --primary-text: var(--primary);
   --secondary: oklch(0.97 0 0);
   --secondary-foreground: oklch(0.205 0 0);
   --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
+  --muted-foreground: oklch(0.409 0 0);
   --accent: oklch(0.97 0 0);
   --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
-  --destructive-foreground: oklch(0.577 0.245 27.325);
+  --destructive: oklch(0.454 0.186 28.5);
+  --destructive-foreground: oklch(1 0 0);
+  --destructive-text: oklch(0.377 0.154 28.5);
   --border: oklch(0.922 0 0);
   --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
+  --input-border: oklch(0.607 0 0);
+  --ring: oklch(0.607 0 0);
   --chart-1: oklch(0.646 0.222 41.116);
   --chart-2: oklch(0.6 0.118 184.704);
   --chart-3: oklch(0.398 0.07 227.392);
@@ -89,8 +97,10 @@
   --sidebar-ring: oklch(0.708 0 0);
   --success: oklch(0.7 0.2 145);
   --success-foreground: oklch(1 0 0);
+  --success-text: oklch(0.375 0.118 144.9);
   --warning: oklch(0.75 0.18 75);
   --warning-foreground: oklch(1 0 0);
+  --warning-text: oklch(0.392 0.085 70);
 }
 
 /* Default dark theme */
@@ -103,16 +113,19 @@
   --popover-foreground: oklch(0.985 0 0);
   --primary: oklch(0.985 0 0);
   --primary-foreground: oklch(0.205 0 0);
+  --primary-text: var(--primary);
   --secondary: oklch(0.269 0 0);
   --secondary-foreground: oklch(0.985 0 0);
   --muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.708 0 0);
+  --muted-foreground: oklch(0.811 0 0);
   --accent: oklch(0.269 0 0);
   --accent-foreground: oklch(0.985 0 0);
   --destructive: oklch(0.396 0.141 25.723);
-  --destructive-foreground: oklch(0.637 0.237 25.331);
+  --destructive-foreground: oklch(1 0 0);
+  --destructive-text: oklch(0.786 0.124 25.6);
   --border: oklch(1 0 0 / 14%);
   --input: oklch(1 0 0 / 18%);
+  --input-border: oklch(0.545 0 0);
   --ring: oklch(0.556 0 0);
   --chart-1: oklch(0.488 0.243 264.376);
   --chart-2: oklch(0.696 0.17 162.48);
@@ -128,30 +141,35 @@
   --sidebar-ring: oklch(0.556 0 0);
   --success: oklch(0.7 0.2 145);
   --success-foreground: oklch(1 0 0);
+  --success-text: oklch(0.795 0.2 144.9);
   --warning: oklch(0.75 0.18 75);
   --warning-foreground: oklch(1 0 0);
+  --warning-text: oklch(0.826 0.14 70.4);
 }
 
 /* Steam/Wallpaper Engine inspired theme */
 .steam {
   --background: oklch(0.24 0.04 247);
-  --foreground: oklch(0.87 0.03 236);
+  --foreground: oklch(0.948 0.028 238.2);
   --card: oklch(0.36 0.06 242);
-  --card-foreground: oklch(0.87 0.03 236);
+  --card-foreground: oklch(0.948 0.028 238.2);
   --popover: oklch(0.2 0.03 247);
-  --popover-foreground: oklch(0.87 0.03 236);
+  --popover-foreground: oklch(0.948 0.028 238.2);
   --primary: oklch(0.77 0.12 235);
-  --primary-foreground: oklch(0.24 0.04 247);
+  --primary-foreground: oklch(0.224 0.04 246.3);
+  --primary-text: oklch(0.927 0.042 234.8);
   --secondary: oklch(0.36 0.06 242);
-  --secondary-foreground: oklch(0.87 0.03 236);
+  --secondary-foreground: oklch(0.948 0.028 238.2);
   --muted: oklch(0.31 0.06 242);
-  --muted-foreground: oklch(0.75 0.03 236);
-  --accent: oklch(0.72 0.16 250);
+  --muted-foreground: oklch(0.861 0.031 235.7);
+  --accent: oklch(0.414 0.112 248.3);
   --accent-foreground: oklch(1 0 0);
-  --destructive: oklch(0.55 0.17 25);
+  --destructive: oklch(0.481 0.17 25.1);
   --destructive-foreground: oklch(1 0 0);
+  --destructive-text: oklch(0.876 0.066 24.3);
   --border: oklch(45.923% 0.06629 243.152);
   --input: oklch(45.923% 0.06629 243.152);
+  --input-border: oklch(0.626 0.066 242.6);
   --ring: oklch(0.77 0.12 235);
   --radius: 0.25rem;
   --sidebar-foreground: oklch(0.87 0.03 236);
@@ -163,8 +181,10 @@
   --sidebar-ring: oklch(0.77 0.12 235);
   --success: oklch(0.66 0.15 135);
   --success-foreground: oklch(1 0 0);
+  --success-text: oklch(0.896 0.15 134.9);
   --warning: oklch(0.75 0.15 80);
   --warning-foreground: oklch(1 0 0);
+  --warning-text: oklch(0.915 0.079 80.2);
   --search-bg: oklch(0.47 0.08 240);
 }
 
@@ -190,6 +210,13 @@
   --color-accent-foreground: var(--accent-foreground);
   --color-destructive: var(--destructive);
   --color-destructive-foreground: var(--destructive-foreground);
+  /* A colour drawn as text can need another lightness than the same colour as a fill */
+  --text-color-primary: var(--primary-text);
+  --text-color-destructive: var(--destructive-text);
+  --text-color-success: var(--success-text);
+  --text-color-warning: var(--warning-text);
+  /* The outline of a field, which has to stand out from the page more than its fill does */
+  --border-color-input: var(--input-border);
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
@@ -240,7 +267,7 @@
 @utility glass-bar {
   background: color-mix(in oklch, var(--background) 74%, transparent);
   backdrop-filter: blur(22px) saturate(1.3);
-  border: 1px solid var(--border);
+  border: 1px solid var(--bar-border, var(--border));
 }
 
 /* Fades a scroller at an end that has more; one that fits has no timeline, so no fade */

@@ -211,7 +211,7 @@ export function PlaylistPanel({
                     className={cn(isCustom && 'text-primary')}
                   >
                     Overrides
-                    <ChevronDown className="opacity-50" />
+                    <ChevronDown className="text-muted-foreground" />
                   </Button>
                 </PopoverTrigger>
                 <PopoverContent align="end" sideOffset={4} className="w-80 p-1">

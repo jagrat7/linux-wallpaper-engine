@@ -5,8 +5,6 @@ import { Duration } from 'effect'
 import { dataOf, rpcMutation, rpcQuery } from '@/lib/rpc'
 import { ReminderBanner, reminderBannerLinkClass } from '@/components/reminder-banner'
 
-const linkClass = `font-medium underline underline-offset-2 transition-colors ${reminderBannerLinkClass.info}`
-
 /** Checks for an update once per launch; Settings reads the running version from the same result */
 export const updateCheckAtom = rpcQuery('app.checkUpdate', undefined, {
   staleTime: Duration.infinity,
@@ -39,7 +37,7 @@ export function UpdateReminderBanner() {
   const viewRelease = (
     <button
       onClick={() => update.releaseUrl && openExternal({ url: update.releaseUrl })}
-      className={linkClass}
+      className={reminderBannerLinkClass}
     >
       View release
     </button>
@@ -59,7 +57,7 @@ export function UpdateReminderBanner() {
     message = (
       <>
         <span className="font-medium">v{update.latestVersion} is ready.</span>{' '}
-        <button onClick={() => installUpdate()} className={linkClass}>
+        <button onClick={() => installUpdate()} className={reminderBannerLinkClass}>
           Restart to update
         </button>
       </>
@@ -71,7 +69,7 @@ export function UpdateReminderBanner() {
           {downloadState === 'failed' ? 'Update failed.' : 'Update available:'}
         </span>{' '}
         {downloadState === 'failed' ? '' : `v${update.latestVersion} is out. `}
-        <button onClick={() => downloadUpdate()} className={linkClass}>
+        <button onClick={() => downloadUpdate()} className={reminderBannerLinkClass}>
           {downloadState === 'failed' ? 'Try again' : 'Update now'}
         </button>{' '}
         · {viewRelease}

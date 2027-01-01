@@ -2,6 +2,7 @@ import { createContext, useContext, useLayoutEffect, useState } from 'react'
 import { DEFAULT_SETTINGS } from '@wallpaperx/contracts/app'
 import { THEME_OPTIONS, type ThemeOption } from '@wallpaperx/contracts/theme'
 import { useAtomValue } from '@effect/atom-react'
+import { readableTheme, THEME_TOKENS } from '@/lib/readable-theme'
 import { dataOf, rpcQuery } from '@/lib/rpc'
 import { findOptionValue } from '@/lib/utils'
 
@@ -38,6 +39,10 @@ export function ThemeProvider({ children }: ThemeProviderProps) {
   useLayoutEffect(() => {
     const root = window.document.documentElement
     const paletteProperties: string[] = []
+    const setProperty = (property: string, value: string) => {
+      root.style.setProperty(property, value)
+      paletteProperties.push(property)
+    }
 
     root.classList.remove(...THEME_CLASSES)
 
@@ -45,11 +50,20 @@ export function ThemeProvider({ children }: ThemeProviderProps) {
       const resolvedScheme = systemTheme?.scheme ?? preferredSystemScheme()
       root.classList.add('system', resolvedScheme)
 
-      Object.entries(systemTheme?.palette ?? {}).forEach(([key, value]) => {
-        const property = cssVariable(key)
-        root.style.setProperty(property, value)
-        paletteProperties.push(property)
-      })
+      if (systemTheme?.palette) {
+        Object.entries(systemTheme.palette).forEach(([key, value]) =>
+          setProperty(cssVariable(key), value),
+        )
+        // The desktop's colours were not picked for this app's text, and most palettes leave
+        // tokens to the built-in theme, so they are corrected once they are all together
+        const shown = window.getComputedStyle(root)
+        const tokens = Object.fromEntries(
+          THEME_TOKENS.map((name) => [name, shown.getPropertyValue(`--${name}`)]),
+        )
+        Object.entries(readableTheme(tokens)).forEach(([name, value]) =>
+          setProperty(`--${name}`, value),
+        )
+      }
     } else {
       root.classList.add(mode)
     }

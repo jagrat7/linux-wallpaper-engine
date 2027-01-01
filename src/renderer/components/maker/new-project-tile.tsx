@@ -30,7 +30,7 @@ export function NewProjectTile({
         <ImagePlus className="size-6" aria-hidden />
       )}
       <span className="text-sm font-medium">{creating ? 'Creating…' : 'New wallpaper'}</span>
-      {!creating && <span className="text-xs opacity-70">Choose or drop a picture</span>}
+      {!creating && <span className="text-xs">Choose or drop a picture</span>}
     </button>
   )
 }

@@ -13,12 +13,7 @@ interface ReminderBannerProps {
   className?: string
 }
 
-const linkClass: Record<AlertVariant, string> = {
-  warning: 'hover:text-warning/60',
-  info: 'hover:text-primary/60',
-}
-
-export { linkClass as reminderBannerLinkClass }
+export const reminderBannerLinkClass = 'font-medium underline underline-offset-2 hover:no-underline'
 
 export function ReminderBanner({
   variant,
@@ -34,13 +29,13 @@ export function ReminderBanner({
     >
       <div className="flex items-center gap-3">
         <span className="shrink-0 [&>svg]:size-4">{icon}</span>
-        <p className="text-sm opacity-80">{children}</p>
+        <p className="text-sm">{children}</p>
       </div>
       <Button
         variant="ghost"
         size="sm"
         onClick={onDismiss}
-        className="shrink-0 opacity-70 hover:bg-current/10 hover:opacity-100"
+        className="shrink-0 hover:bg-current/10"
       >
         <X className="size-4" />
       </Button>

@@ -40,7 +40,7 @@ export function BottomBar() {
                     aria-label={page.label}
                     aria-current={isCurrent ? 'page' : undefined}
                     onClick={() => navigate({ to: page.to })}
-                    className="text-foreground/90 hover:bg-foreground/5 aria-[current]:bg-foreground/15 w-9 shrink-0 [&>svg]:size-5"
+                    className="text-foreground hover:bg-foreground/5 aria-[current]:bg-foreground/15 w-9 shrink-0 [&>svg]:size-5"
                   />
                 </TooltipTrigger>
                 <TooltipContent sideOffset={8}>{page.label}</TooltipContent>
