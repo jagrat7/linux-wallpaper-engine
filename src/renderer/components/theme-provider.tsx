@@ -1,9 +1,7 @@
 import { createContext, useContext, useLayoutEffect, useState } from 'react'
 import { DEFAULT_SETTINGS } from '@wallpaperx/contracts/app'
 import { THEME_OPTIONS, type ThemeOption } from '@wallpaperx/contracts/theme'
-import { useAtomSet, useAtomValue } from '@effect/atom-react'
-import { pageBackgroundAtom } from '@/contexts/atoms/wallpaper-background-atoms'
-import { parseColor } from '@/lib/contrast'
+import { useAtomValue } from '@effect/atom-react'
 import { readableTheme, THEME_TOKENS } from '@/lib/readable-theme'
 import { dataOf, rpcQuery } from '@/lib/rpc'
 import { findOptionValue } from '@/lib/utils'
@@ -37,7 +35,6 @@ export function ThemeProvider({ children }: ThemeProviderProps) {
     rpcQuery('settings.systemTheme', undefined, { enabled: mode === 'system' }),
     dataOf,
   )
-  const setPageBackground = useAtomSet(pageBackgroundAtom)
 
   useLayoutEffect(() => {
     const root = window.document.documentElement
@@ -46,7 +43,6 @@ export function ThemeProvider({ children }: ThemeProviderProps) {
       root.style.setProperty(property, value)
       paletteProperties.push(property)
     }
-    const shown = window.getComputedStyle(root)
 
     root.classList.remove(...THEME_CLASSES)
 
@@ -60,6 +56,7 @@ export function ThemeProvider({ children }: ThemeProviderProps) {
         )
         // The desktop's colours were not picked for this app's text, and most palettes leave
         // tokens to the built-in theme, so they are corrected once they are all together
+        const shown = window.getComputedStyle(root)
         const tokens = Object.fromEntries(
           THEME_TOKENS.map((name) => [name, shown.getPropertyValue(`--${name}`)]),
         )
@@ -70,13 +67,12 @@ export function ThemeProvider({ children }: ThemeProviderProps) {
     } else {
       root.classList.add(mode)
     }
-    setPageBackground(parseColor(shown.getPropertyValue('--background')))
 
     return () => {
       root.classList.remove(...THEME_CLASSES)
       paletteProperties.forEach((property) => root.style.removeProperty(property))
     }
-  }, [mode, systemTheme, setPageBackground])
+  }, [mode, systemTheme])
 
   const value = {
     mode,

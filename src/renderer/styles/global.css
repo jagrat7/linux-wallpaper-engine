@@ -265,7 +265,7 @@
 
 /* The bars that float over a page's wallpapers, see-through with or without a page background */
 @utility glass-bar {
-  background: color-mix(in oklch, var(--background) 91%, transparent);
+  background: color-mix(in oklch, var(--background) 74%, transparent);
   backdrop-filter: blur(22px) saturate(1.3);
   border: 1px solid var(--bar-border, var(--border));
 }

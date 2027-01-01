@@ -5,13 +5,10 @@ export interface StaticFrame {
   url: string
   /** Whether the source moves, so that swapping it in plays something. */
   animated: boolean
-  /** An even smaller copy, for reading its colours. Null when the source could not be read. */
-  pixels: ImageData | null
   madeAt: number
 }
 
 const SHORT_SIDE = 512
-const SAMPLE_LONG_SIDE = 64
 const MAX_FRAMES = 300
 const MAX_AGE_MS = 5 * 60_000
 const MAX_DECODES = 4
@@ -32,18 +29,6 @@ async function inDecodeTurn<T>(signal: AbortSignal, decode: () => Promise<T>): P
     if (next) next()
     else decoding -= 1
   }
-}
-
-function samplePixels(picture: OffscreenCanvas): ImageData | null {
-  const scale = SAMPLE_LONG_SIDE / Math.max(picture.width, picture.height)
-  const [width, height] = [picture.width, picture.height].map((side) =>
-    Math.max(1, Math.round(side * scale)),
-  )
-  const context = new OffscreenCanvas(width, height).getContext('2d', { willReadFrequently: true })
-  if (!context) return null
-  context.imageSmoothingQuality = 'high'
-  context.drawImage(picture, 0, 0, width, height)
-  return context.getImageData(0, 0, width, height)
 }
 
 async function makeFrame(src: string, signal: AbortSignal): Promise<Omit<StaticFrame, 'madeAt'>> {
@@ -70,11 +55,7 @@ async function makeFrame(src: string, signal: AbortSignal): Promise<Omit<StaticF
 
       const webp = await canvas.convertToBlob({ type: 'image/webp', quality: 0.8 })
       const base64 = new Uint8Array(await webp.arrayBuffer()).toBase64()
-      return {
-        url: `data:image/webp;base64,${base64}`,
-        animated,
-        pixels: samplePixels(canvas),
-      }
+      return { url: `data:image/webp;base64,${base64}`, animated }
     } finally {
       decoder.close()
     }
@@ -106,7 +87,7 @@ export function useStaticFrame(src: string | null): StaticFrame | null {
 
     const controller = new AbortController()
     void makeFrame(src, controller.signal)
-      .catch(() => ({ url: src, animated: false, pixels: null }))
+      .catch(() => ({ url: src, animated: false }))
       .then((made) => {
         if (controller.signal.aborted) return
         const next = { ...made, madeAt: Date.now() }

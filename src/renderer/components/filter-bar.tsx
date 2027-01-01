@@ -462,7 +462,7 @@ export function FilterBar({
           if (event.target instanceof Node && barRef.current?.contains(event.target))
             event.preventDefault()
         }}
-        className="glass-bar bg-background/91 flex max-h-[min(24rem,var(--radix-popover-content-available-height))] w-(--radix-popover-trigger-width) flex-col overflow-hidden rounded-xl p-0 data-[state=closed]:hidden"
+        className="glass-bar bg-background/74 flex max-h-[min(24rem,var(--radix-popover-content-available-height))] w-(--radix-popover-trigger-width) flex-col overflow-hidden rounded-xl p-0 data-[state=closed]:hidden"
       >
         <div className="scrollbar-styled grid min-h-0 grid-cols-[repeat(auto-fit,minmax(8.5rem,1fr))] gap-x-5 gap-y-4 overflow-y-auto px-3 pt-2 pb-4 first:last:pt-4">
           {shownLists.map((field) => (

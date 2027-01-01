@@ -292,7 +292,7 @@ export function MakerPreview({
             type="button"
             aria-label="Reset preview to fit"
             title="Reset preview to fit · Middle-drag to pan"
-            className="bg-background/91 hover:bg-background absolute top-2 left-2 flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs shadow-sm"
+            className="bg-background/90 hover:bg-background absolute top-2 left-2 flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs shadow-sm"
             onClick={fit}
           >
             <Maximize className="size-3.5" aria-hidden />
@@ -301,7 +301,7 @@ export function MakerPreview({
         )}
 
         {dragging && (
-          <div className="bg-background/91 absolute inset-0 flex flex-col items-center justify-center gap-2 text-sm">
+          <div className="bg-background/70 absolute inset-0 flex flex-col items-center justify-center gap-2 text-sm">
             <ImagePlus className="size-8 opacity-70" aria-hidden />
             Add as a layer
           </div>
@@ -310,7 +310,7 @@ export function MakerPreview({
         <div className="pointer-events-none absolute top-2 right-2 flex flex-col items-end gap-1.5">
           {busy && (
             <span
-              className="bg-background/91 text-muted-foreground flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs shadow-sm backdrop-blur"
+              className="bg-background/80 text-muted-foreground flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs shadow-sm backdrop-blur"
               role="status"
             >
               <Loader2 className="size-3 animate-spin" aria-hidden />
@@ -319,7 +319,7 @@ export function MakerPreview({
           )}
           {!busy && error && (
             <span
-              className="bg-background/91 text-destructive pointer-events-auto flex max-w-72 items-start gap-1.5 rounded-md py-1.5 pr-1 pl-2.5 text-xs shadow-sm"
+              className="bg-background/90 text-destructive pointer-events-auto flex max-w-72 items-start gap-1.5 rounded-md py-1.5 pr-1 pl-2.5 text-xs shadow-sm"
               role="alert"
               title={error}
             >
