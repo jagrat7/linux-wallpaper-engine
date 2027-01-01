@@ -145,7 +145,7 @@ export function MotionGraph({
                       ? 'stroke-primary'
                       : flawed.has(`transition:${way.id}`)
                         ? 'stroke-destructive'
-                        : 'stroke-foreground/45',
+                        : 'stroke-muted-foreground',
                   )}
                   // What follows by itself is dashed; what a script asks for is not
                   strokeDasharray={way.target === undefined ? '6 5' : undefined}
@@ -218,7 +218,7 @@ export function MotionGraph({
                   r={6}
                   className={cn(
                     'stroke-background cursor-crosshair stroke-2',
-                    when === 'request' ? 'fill-primary' : 'fill-foreground/60',
+                    when === 'request' ? 'fill-primary' : 'fill-muted-foreground',
                   )}
                   onPointerDown={(event) =>
                     begin(event, { kind: 'link', from: state.id, when, at: pointAt(event) })

@@ -1,7 +1,7 @@
 // The theme's text colours are only just readable enough on the surfaces they sit on
 // (src/renderer/lib/readable-theme.ts), so fading one makes it unreadable in some theme
 const FADED =
-  /(?:^|[\s:'"`!])(text-(?:foreground|muted-foreground|primary|destructive|success|warning|(?:card|popover|primary|secondary|accent|destructive)-foreground)\/[\w[(.%)\]]+)/g
+  /(?:^|[\s:'"`!])((?:text-(?:foreground|muted-foreground|primary|destructive|success|warning|(?:card|popover|primary|secondary|accent|destructive)-foreground)|(?:fill|stroke)-(?:muted-)?foreground)\/[\w[(.%)\]]+)/g
 
 export default {
   meta: {
